@@ -1,0 +1,20 @@
+{
+  "name": "restaurant-billing-pos",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm --parallel --stream --filter @pos/backend --filter @pos/frontend dev",
+    "dev:backend": "pnpm --filter @pos/backend dev",
+    "dev:frontend": "pnpm --filter @pos/frontend dev",
+    "build": "pnpm --filter @pos/shared build && pnpm --filter @pos/backend build && pnpm --filter @pos/frontend build",
+    "test": "pnpm --filter @pos/shared test",
+    "db:generate": "pnpm --filter @pos/database db:generate",
+    "db:push": "pnpm --filter @pos/database db:push",
+    "db:migrate": "pnpm --filter @pos/database db:migrate",
+    "db:seed": "pnpm --filter @pos/database db:seed",
+    "db:studio": "pnpm --filter @pos/database db:studio"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  }
+}
