@@ -26,36 +26,38 @@ import {
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useShortcuts } from '../context/ShortcutContext';
+import { useLanguage } from '../context/LanguageContext';
 import type { PermissionModule } from '@pos/shared';
 
 interface NavItem {
   to: string;
-  label: string;
+  labelKey: string;
   icon: React.ReactNode;
   module?: PermissionModule;
 }
 
 const NAV_ITEMS: NavItem[] = [
-  { to: '/billing', label: 'POS Billing', icon: <Receipt className="w-5 h-5" />, module: 'billing' },
-  { to: '/tokens', label: 'Tokens', icon: <Ticket className="w-5 h-5" />, module: 'tokens' },
-  { to: '/dashboard', label: 'Dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
-  { to: '/orders', label: 'Orders', icon: <CalendarClock className="w-5 h-5" />, module: 'orders' },
-  { to: '/items', label: 'Menu Items', icon: <UtensilsCrossed className="w-5 h-5" />, module: 'items' },
-  { to: '/packaging', label: 'Packaging', icon: <Package className="w-5 h-5" />, module: 'items' },
-  { to: '/customers', label: 'Customers', icon: <Users className="w-5 h-5" />, module: 'customers' },
-  { to: '/expenses', label: 'Expenses', icon: <Wallet className="w-5 h-5" />, module: 'expenses' },
-  { to: '/employees', label: 'Staff & Wages', icon: <UserCheck className="w-5 h-5" />, module: 'employees' },
-  { to: '/advances', label: 'Advances', icon: <ArrowLeftRight className="w-5 h-5" />, module: 'advances' },
-  { to: '/pending', label: 'Pending Dues', icon: <Clock className="w-5 h-5" />, module: 'pending' },
-  { to: '/suppliers', label: 'Suppliers', icon: <Truck className="w-5 h-5" />, module: 'suppliers' },
-  { to: '/reports', label: 'Reports', icon: <BarChart3 className="w-5 h-5" />, module: 'reports' },
-  { to: '/settings', label: 'Settings', icon: <Settings className="w-5 h-5" />, module: 'settings' },
+  { to: '/billing', labelKey: 'nav_billing', icon: <Receipt className="w-5 h-5" />, module: 'billing' },
+  { to: '/tokens', labelKey: 'nav_tokens', icon: <Ticket className="w-5 h-5" />, module: 'tokens' },
+  { to: '/dashboard', labelKey: 'nav_dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
+  { to: '/orders', labelKey: 'nav_orders', icon: <CalendarClock className="w-5 h-5" />, module: 'orders' },
+  { to: '/items', labelKey: 'nav_items', icon: <UtensilsCrossed className="w-5 h-5" />, module: 'items' },
+  { to: '/packaging', labelKey: 'nav_packaging', icon: <Package className="w-5 h-5" />, module: 'items' },
+  { to: '/customers', labelKey: 'nav_customers', icon: <Users className="w-5 h-5" />, module: 'customers' },
+  { to: '/expenses', labelKey: 'nav_expenses', icon: <Wallet className="w-5 h-5" />, module: 'expenses' },
+  { to: '/employees', labelKey: 'nav_employees', icon: <UserCheck className="w-5 h-5" />, module: 'employees' },
+  { to: '/advances', labelKey: 'nav_advances', icon: <ArrowLeftRight className="w-5 h-5" />, module: 'advances' },
+  { to: '/pending', labelKey: 'nav_pending', icon: <Clock className="w-5 h-5" />, module: 'pending' },
+  { to: '/suppliers', labelKey: 'nav_suppliers', icon: <Truck className="w-5 h-5" />, module: 'suppliers' },
+  { to: '/reports', labelKey: 'nav_reports', icon: <BarChart3 className="w-5 h-5" />, module: 'reports' },
+  { to: '/settings', labelKey: 'nav_settings', icon: <Settings className="w-5 h-5" />, module: 'settings' },
 ];
 
 export function Layout() {
   const { user, logout, can } = useAuth();
   const { theme, toggleTheme } = useTheme();
   const { setShowHelp } = useShortcuts();
+  const { lang, setLang, t } = useLanguage();
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -113,12 +115,35 @@ export function Layout() {
               }
             >
               {item.icon}
-              <span>{item.label}</span>
+              <span>{t(item.labelKey)}</span>
             </NavLink>
           ))}
         </nav>
 
         <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-2">
+          {/* Language Switcher */}
+          <div className="grid grid-cols-3 gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-[11px] font-bold">
+            {(
+              [
+                { id: 'ta', label: 'தமிழ்' },
+                { id: 'both', label: 'த+EN' },
+                { id: 'en', label: 'EN' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLang(opt.id)}
+                className={`py-1.5 rounded-lg transition ${
+                  lang === opt.id
+                    ? 'bg-amber-600 text-white shadow-sm'
+                    : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
           <div className="px-2 py-1 text-xs text-slate-500 dark:text-slate-400">
             <div className="font-semibold text-slate-800 dark:text-slate-200 truncate">
               {user?.fullName}

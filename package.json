@@ -12,6 +12,7 @@
     "db:push": "pnpm --filter @pos/database db:push",
     "db:migrate": "pnpm --filter @pos/database db:migrate",
     "db:seed": "pnpm --filter @pos/database db:seed",
+    "db:menu": "pnpm --filter @pos/database db:menu",
     "db:studio": "pnpm --filter @pos/database db:studio"
   },
   "engines": {

@@ -4,6 +4,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { ShortcutProvider } from './context/ShortcutContext';
+import { LanguageProvider } from './context/LanguageContext';
 import { Layout } from './components/Layout';
 import { LoginPage } from './pages/LoginPage';
 import { BillingPage } from './pages/BillingPage';
@@ -51,7 +52,8 @@ function ProtectedRoutes() {
 export function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider>
+      <LanguageProvider>
+        <ThemeProvider>
         <AuthProvider>
           <BrowserRouter>
             <ShortcutProvider>
@@ -79,6 +81,7 @@ export function App() {
           </BrowserRouter>
         </AuthProvider>
       </ThemeProvider>
+      </LanguageProvider>
     </QueryClientProvider>
   );
 }

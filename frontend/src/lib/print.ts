@@ -13,7 +13,13 @@ export interface PrintableBill {
   additionalCharges: number;
   gstEnabled: boolean;
   gstRatePercent: number;
+  isInterstate?: boolean;
+  taxableAmount?: number;
   taxAmount: number;
+  cgstAmount?: number;
+  sgstAmount?: number;
+  igstAmount?: number;
+  tableNumber?: string | null;
   roundOff: number;
   finalAmount: number;
   paidAmount: number;
@@ -134,7 +140,7 @@ export function buildBillHtml(bill: PrintableBill, settings: BusinessPrintSettin
     ${isReprint ? '<div style="font-weight:700;margin-top:4px;">*** DUPLICATE / REPRINT ***</div>' : ''}
   </div>
   <div class="line"></div>
-  <div><strong>Bill:</strong> ${bill.billNumber}</div>
+  <div><strong>Bill:</strong> ${bill.billNumber} ${bill.tableNumber ? `| <strong>Table:</strong> ${bill.tableNumber}` : ''}</div>
   <div><strong>Date:</strong> ${new Date(bill.createdAt).toLocaleString()}</div>
   ${bill.customerName ? `<div><strong>Customer:</strong> ${bill.customerName} ${bill.customerMobile ? `(${bill.customerMobile})` : ''}</div>` : ''}
   ${bill.token ? `<div style="margin-top:4px;font-size:1.15em;font-weight:700;">TOKEN: ${bill.token.displayToken}</div>` : ''}
@@ -156,7 +162,15 @@ export function buildBillHtml(bill: PrintableBill, settings: BusinessPrintSettin
     ${packagingRows}
     ${bill.discountAmount > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-${cur}${bill.discountAmount.toFixed(2)}</td></tr>` : ''}
     ${bill.additionalCharges > 0 ? `<tr><td>Charges</td><td style="text-align:right;">${cur}${bill.additionalCharges.toFixed(2)}</td></tr>` : ''}
-    ${bill.gstEnabled && bill.taxAmount > 0 ? `<tr><td>GST (${bill.gstRatePercent}%)</td><td style="text-align:right;">${cur}${bill.taxAmount.toFixed(2)}</td></tr>` : ''}
+    ${
+      bill.gstEnabled && bill.taxAmount > 0
+        ? `<tr><td>Taxable Amount</td><td style="text-align:right;">${cur}${(bill.taxableAmount ?? bill.subtotal).toFixed(2)}</td></tr>` +
+          (bill.isInterstate
+            ? `<tr><td>IGST</td><td style="text-align:right;">${cur}${(bill.igstAmount ?? bill.taxAmount).toFixed(2)}</td></tr>`
+            : `<tr><td>CGST</td><td style="text-align:right;">${cur}${(bill.cgstAmount ?? bill.taxAmount / 2).toFixed(2)}</td></tr>
+               <tr><td>SGST</td><td style="text-align:right;">${cur}${(bill.sgstAmount ?? bill.taxAmount - bill.taxAmount / 2).toFixed(2)}</td></tr>`)
+        : ''
+    }
     ${bill.roundOff !== 0 ? `<tr><td>Round Off</td><td style="text-align:right;">${bill.roundOff.toFixed(2)}</td></tr>` : ''}
     <tr class="grand"><td>TOTAL</td><td style="text-align:right;">${cur}${bill.finalAmount.toFixed(2)}</td></tr>
     ${paymentRows}

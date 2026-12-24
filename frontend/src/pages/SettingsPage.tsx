@@ -131,11 +131,34 @@ export function SettingsPage() {
             <label className="text-xs font-semibold">Opening Cash Balance (₹)</label>
             <input type="number" step="10" value={form.openingCashBalance ?? 0} onChange={(e) => setForm({ ...form, openingCashBalance: e.target.value })} className="w-full mt-1 px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent" />
           </div>
+          <div className="md:col-span-2 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 space-y-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-amber-600">
+              GST Applicable?
+            </div>
+            <div className="flex flex-wrap gap-4 text-sm">
+              <label className="flex items-center gap-2 cursor-pointer font-medium">
+                <input
+                  type="radio"
+                  name="gstApplicable"
+                  checked={Boolean(form.gstEnabled)}
+                  onChange={() => setForm({ ...form, gstEnabled: true })}
+                  className="accent-amber-600"
+                />
+                Yes — Enable GST
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer font-medium">
+                <input
+                  type="radio"
+                  name="gstApplicable"
+                  checked={!form.gstEnabled}
+                  onChange={() => setForm({ ...form, gstEnabled: false })}
+                  className="accent-amber-600"
+                />
+                No — GST Not Applicable
+              </label>
+            </div>
+          </div>
           <div className="md:col-span-2 flex flex-wrap gap-6 pt-1">
-            <label className="flex items-center gap-2 text-sm font-medium">
-              <input type="checkbox" checked={Boolean(form.gstEnabled)} onChange={(e) => setForm({ ...form, gstEnabled: e.target.checked })} />
-              Enable GST by Default
-            </label>
             <label className="flex items-center gap-2 text-sm font-medium">
               <input type="checkbox" checked={Boolean(form.tokenEnabled)} onChange={(e) => setForm({ ...form, tokenEnabled: e.target.checked })} />
               Enable Token Generation

@@ -6,6 +6,9 @@ export interface BillLineInput {
   quantity: number;
   unitPrice: number;
   discountAmount?: number;
+  addonsTotal?: number;
+  gstApplicable?: boolean;
+  gstRatePercent?: number;
 }
 
 export interface BillPackagingInput {
@@ -22,6 +25,7 @@ export interface BillCalculationInput {
   additionalCharges?: number;
   gstEnabled?: boolean;
   gstRatePercent?: number;
+  isInterstate?: boolean;
   roundingMode?: RoundingMode;
   autoRoundOff?: boolean;
   manualRoundOff?: number;
@@ -37,6 +41,7 @@ export interface BillCalculationResult {
   taxAmount: number;
   cgstAmount: number;
   sgstAmount: number;
+  igstAmount: number;
   beforeRoundOff: number;
   roundOff: number;
   finalAmount: number;
@@ -100,13 +105,21 @@ export function calculateBillTotals(input: BillCalculationInput): BillCalculatio
   let grossSubtotalPaise = 0;
   let itemDiscountPaise = 0;
 
+  const lineNets: Array<{ netPaise: number; gstApplicable: boolean; gstRate: number }> = [];
+
   for (const item of input.items) {
     const qty = Math.max(0, Number(item.quantity) || 0);
     const unitPaise = Math.max(0, toPaise(item.unitPrice));
-    const lineGrossPaise = Math.round(qty * unitPaise);
+    const addonsPaise = Math.max(0, toPaise(item.addonsTotal ?? 0));
+    const lineGrossPaise = Math.round(qty * (unitPaise + addonsPaise));
     const lineDiscPaise = Math.min(lineGrossPaise, Math.max(0, toPaise(item.discountAmount ?? 0)));
     grossSubtotalPaise += lineGrossPaise;
     itemDiscountPaise += lineDiscPaise;
+    lineNets.push({
+      netPaise: lineGrossPaise - lineDiscPaise,
+      gstApplicable: item.gstApplicable !== false,
+      gstRate: item.gstRatePercent !== undefined ? Math.max(0, Number(item.gstRatePercent) || 0) : Math.max(0, Number(input.gstRatePercent) || 0),
+    });
   }
 
   const netAfterItemDiscPaise = Math.max(0, grossSubtotalPaise - itemDiscountPaise);
@@ -135,12 +148,31 @@ export function calculateBillTotals(input: BillCalculationInput): BillCalculatio
   let taxPaise = 0;
   let cgstPaise = 0;
   let sgstPaise = 0;
+  let igstPaise = 0;
 
   if (input.gstEnabled) {
-    const rate = Math.max(0, Number(input.gstRatePercent) || 0);
-    taxPaise = Math.round((taxablePaise * rate) / 100);
-    cgstPaise = Math.round(taxPaise / 2);
-    sgstPaise = taxPaise - cgstPaise;
+    const defaultRate = Math.max(0, Number(input.gstRatePercent) || 0);
+    const discountRatio =
+      netAfterItemDiscPaise > 0
+        ? (netAfterItemDiscPaise - billDiscountPaise) / netAfterItemDiscPaise
+        : 1;
+
+    for (const ln of lineNets) {
+      if (!ln.gstApplicable) continue;
+      const lineTaxablePaise = Math.round(ln.netPaise * discountRatio);
+      taxPaise += Math.round((lineTaxablePaise * ln.gstRate) / 100);
+    }
+
+    if (chargesPaise + packagingPaise > 0) {
+      taxPaise += Math.round(((chargesPaise + packagingPaise) * defaultRate) / 100);
+    }
+
+    if (input.isInterstate) {
+      igstPaise = taxPaise;
+    } else {
+      cgstPaise = Math.round(taxPaise / 2);
+      sgstPaise = taxPaise - cgstPaise;
+    }
   }
 
   const beforeRoundPaise = taxablePaise + taxPaise;
@@ -167,6 +199,7 @@ export function calculateBillTotals(input: BillCalculationInput): BillCalculatio
     taxAmount: fromPaise(taxPaise),
     cgstAmount: fromPaise(cgstPaise),
     sgstAmount: fromPaise(sgstPaise),
+    igstAmount: fromPaise(igstPaise),
     beforeRoundOff,
     roundOff: fromPaise(roundOffPaise),
     finalAmount: fromPaise(finalPaise),

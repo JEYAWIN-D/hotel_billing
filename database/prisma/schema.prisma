@@ -266,27 +266,47 @@ model Category {
 }
 
 model Item {
-  id           String      @id @default(uuid())
-  name         String
-  categoryId   String
-  category     Category    @relation(fields: [categoryId], references: [id])
-  sellingPrice Decimal     @db.Decimal(12, 2)
-  purchaseCost Decimal?    @db.Decimal(12, 2)
-  description  String?
-  imageUrl     String?
-  barcode      String?     @unique
-  isAvailable  Boolean     @default(true)
-  isFrequent   Boolean     @default(false)
-  deletedAt    DateTime?
-  billItems             BillItem[]
-  orderItems            OrderItem[]
-  packagingConfigs      PackagingConfiguration[]
-  createdAt             DateTime                 @default(now())
-  updatedAt    DateTime    @updatedAt
+  id               String                   @id @default(uuid())
+  sku              String?                  @unique
+  name             String
+  categoryId       String
+  category         Category                 @relation(fields: [categoryId], references: [id])
+  sellingPrice     Decimal                  @db.Decimal(12, 2)
+  purchaseCost     Decimal?                 @db.Decimal(12, 2)
+  unit             String                   @default("Plate")
+  allowDecimalQty  Boolean                  @default(false)
+  gstApplicable    Boolean                  @default(true)
+  gstRatePercent   Decimal                  @default(5.0) @db.Decimal(5, 2)
+  displayOrder     Int                      @default(0)
+  priceVerifyFlag  Boolean                  @default(false)
+  description      String?
+  imageUrl         String?
+  barcode          String?                  @unique
+  isAvailable      Boolean                  @default(true)
+  isActive         Boolean                  @default(true)
+  isFrequent       Boolean                  @default(false)
+  deletedAt        DateTime?
+  billItems        BillItem[]
+  orderItems       OrderItem[]
+  packagingConfigs PackagingConfiguration[]
+  createdAt        DateTime                 @default(now())
+  updatedAt        DateTime                 @updatedAt
 
   @@index([categoryId])
   @@index([name])
   @@index([isAvailable, deletedAt])
+}
+
+model ItemAddon {
+  id        String   @id @default(uuid())
+  name      String   @unique
+  price     Decimal  @db.Decimal(12, 2)
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("ItemAddons")
 }
 
 model Customer {
@@ -318,6 +338,7 @@ model Bill {
   customerMobile    String?
   status            BillStatus    @default(COMPLETED)
   orderType         BillOrderType @default(DINE_IN)
+  tableNumber       String?
   paymentStatus     PaymentStatus @default(PAID)
   subtotal          Decimal       @db.Decimal(12, 2)
   packagingTotal    Decimal       @default(0) @db.Decimal(12, 2)
@@ -329,7 +350,12 @@ model Bill {
   additionalCharges Decimal       @default(0) @db.Decimal(12, 2)
   gstEnabled        Boolean       @default(false)
   gstRatePercent    Decimal       @default(0) @db.Decimal(5, 2)
+  isInterstate      Boolean       @default(false)
+  taxableAmount     Decimal       @default(0) @db.Decimal(12, 2)
   taxAmount         Decimal       @default(0) @db.Decimal(12, 2)
+  cgstAmount        Decimal       @default(0) @db.Decimal(12, 2)
+  sgstAmount        Decimal       @default(0) @db.Decimal(12, 2)
+  igstAmount        Decimal       @default(0) @db.Decimal(12, 2)
   roundingMode      RoundingMode  @default(NEAREST)
   roundOff          Decimal       @default(0) @db.Decimal(12, 2)
   finalAmount       Decimal       @db.Decimal(12, 2)
@@ -378,6 +404,9 @@ model BillItem {
   quantity       Decimal  @db.Decimal(10, 2)
   unitPrice      Decimal  @db.Decimal(12, 2) // Historical snapshot
   discountAmount Decimal  @default(0) @db.Decimal(12, 2)
+  gstRatePercent Decimal  @default(0) @db.Decimal(5, 2)
+  taxAmount      Decimal  @default(0) @db.Decimal(12, 2)
+  addonsJson     Json?
   totalPrice     Decimal  @db.Decimal(12, 2)
   remarks    String?
   createdAt  DateTime @default(now())

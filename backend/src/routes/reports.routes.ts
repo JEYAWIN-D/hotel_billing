@@ -402,6 +402,19 @@ reportsRouter.get('/analytics', authenticate, requirePermission('reports', 'read
     const estimatedOperatingProfit = round2(revenueExclTax - totalExpenses - wageExpenses);
     const netCashMovement = round2(grossCollection + advancesReceived - totalExpenses - totalWagePaidOut - advancesGiven);
 
+    const sortedItems = Array.from(itemStats.values()).sort((a, b) => b.revenue - a.revenue);
+    const dosaSales = sortedItems.filter((i) => i.category.toLowerCase().includes('dosa'));
+    const beverageSales = sortedItems.filter((i) => i.category.toLowerCase().includes('beverage'));
+
+    const hourlyMap = new Map<number, { hour: number; bills: number; revenue: number }>();
+    for (const b of completedBills) {
+      const hr = new Date(b.createdAt).getHours();
+      const row = hourlyMap.get(hr) ?? { hour: hr, bills: 0, revenue: 0 };
+      row.bills += 1;
+      row.revenue = round2(row.revenue + Number(b.finalAmount));
+      hourlyMap.set(hr, row);
+    }
+
     res.json({
       period: { start, end },
       billing: {
@@ -411,7 +424,12 @@ reportsRouter.get('/analytics', authenticate, requirePermission('reports', 'read
         totalDiscount,
         totalTax,
         grossCollection,
-        itemWise: Array.from(itemStats.values()).sort((a, b) => b.revenue - a.revenue),
+        itemWise: sortedItems,
+        bestSelling: sortedItems.slice(0, 10),
+        lowSelling: [...sortedItems].reverse().slice(0, 10),
+        dosaSales,
+        beverageSales,
+        hourlySales: Array.from(hourlyMap.values()).sort((a, b) => a.hour - b.hour),
         categoryWise: Array.from(catStats.values()).sort((a, b) => b.revenue - a.revenue),
         bills: bills.slice(0, 100).map((b) => ({
           id: b.id,

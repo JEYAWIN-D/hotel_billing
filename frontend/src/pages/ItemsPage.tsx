@@ -12,11 +12,17 @@ interface Category {
 
 interface Item {
   id: string;
+  sku?: string | null;
   name: string;
   categoryId: string;
   category: { id: string; name: string };
   sellingPrice: number;
   purchaseCost?: number | null;
+  unit: 'Piece' | 'Plate' | 'Cup' | 'Glass' | 'Portion';
+  gstApplicable: boolean;
+  gstRatePercent: number;
+  displayOrder: number;
+  priceVerifyFlag: boolean;
   description?: string | null;
   isAvailable: boolean;
   isFrequent: boolean;
@@ -29,10 +35,14 @@ export function ItemsPage() {
   const [showCatModal, setShowCatModal] = useState(false);
   const [editing, setEditing] = useState<Item | null>(null);
 
+  const [sku, setSku] = useState('');
   const [name, setName] = useState('');
   const [categoryId, setCategoryId] = useState('');
   const [sellingPrice, setSellingPrice] = useState('');
   const [purchaseCost, setPurchaseCost] = useState('');
+  const [unit, setUnit] = useState<'Piece' | 'Plate' | 'Cup' | 'Glass' | 'Portion'>('Plate');
+  const [gstApplicable, setGstApplicable] = useState(true);
+  const [gstRatePercent, setGstRatePercent] = useState('5');
   const [description, setDescription] = useState('');
   const [isFrequent, setIsFrequent] = useState(false);
   const [newCatName, setNewCatName] = useState('');
@@ -52,10 +62,14 @@ export function ItemsPage() {
 
   const openAdd = () => {
     setEditing(null);
+    setSku('');
     setName('');
     setCategoryId(categories[0]?.id || '');
     setSellingPrice('');
     setPurchaseCost('');
+    setUnit('Plate');
+    setGstApplicable(true);
+    setGstRatePercent('5');
     setDescription('');
     setIsFrequent(false);
     setShowModal(true);
@@ -63,10 +77,14 @@ export function ItemsPage() {
 
   const openEdit = (it: Item) => {
     setEditing(it);
+    setSku(it.sku || '');
     setName(it.name);
     setCategoryId(it.categoryId);
     setSellingPrice(String(it.sellingPrice));
     setPurchaseCost(it.purchaseCost ? String(it.purchaseCost) : '');
+    setUnit(it.unit || 'Plate');
+    setGstApplicable(it.gstApplicable ?? true);
+    setGstRatePercent(String(it.gstRatePercent ?? 5));
     setDescription(it.description || '');
     setIsFrequent(it.isFrequent);
     setShowModal(true);
@@ -75,10 +93,15 @@ export function ItemsPage() {
   const saveItem = async (e: React.FormEvent) => {
     e.preventDefault();
     const payload = {
+      sku: sku.trim() || null,
       name: name.trim(),
       categoryId,
       sellingPrice: Number(sellingPrice),
       purchaseCost: purchaseCost ? Number(purchaseCost) : null,
+      unit,
+      gstApplicable,
+      gstRatePercent: Number(gstRatePercent) || 5,
+      priceVerifyFlag: false,
       description: description.trim() || null,
       isFrequent,
     };
@@ -193,10 +216,12 @@ export function ItemsPage() {
         <table className="w-full text-sm text-left">
           <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
             <tr>
+              <th className="p-3.5">SKU</th>
               <th className="p-3.5">Item</th>
               <th className="p-3.5">Category</th>
+              <th className="p-3.5">Unit</th>
               <th className="p-3.5 text-right">Selling Price</th>
-              <th className="p-3.5 text-right">Cost</th>
+              <th className="p-3.5 text-center">GST</th>
               <th className="p-3.5 text-center">Status</th>
               <th className="p-3.5 text-right">Actions</th>
             </tr>
@@ -204,14 +229,21 @@ export function ItemsPage() {
           <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
             {items.map((it) => (
               <tr key={it.id}>
+                <td className="p-3.5 font-mono text-xs text-slate-500">{it.sku || '-'}</td>
                 <td className="p-3.5 font-semibold flex items-center gap-1.5">
                   {it.isFrequent && <Star className="w-4 h-4 text-amber-500 fill-amber-500" />}
-                  {it.name}
+                  <span>{it.name}</span>
+                  {it.priceVerifyFlag && (
+                    <span className="text-[10px] px-2 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">
+                      VERIFY PRICE
+                    </span>
+                  )}
                 </td>
                 <td className="p-3.5 text-slate-500">{it.category.name}</td>
+                <td className="p-3.5 text-xs">{it.unit || 'Plate'}</td>
                 <td className="p-3.5 text-right font-bold">₹{it.sellingPrice.toFixed(2)}</td>
-                <td className="p-3.5 text-right text-slate-500">
-                  {it.purchaseCost ? `₹${it.purchaseCost.toFixed(2)}` : '-'}
+                <td className="p-3.5 text-center text-xs">
+                  {it.gstApplicable ? `${it.gstRatePercent}%` : 'Exempt'}
                 </td>
                 <td className="p-3.5 text-center">
                   <button
@@ -255,26 +287,47 @@ export function ItemsPage() {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <form onSubmit={saveItem} className="bg-white dark:bg-slate-900 rounded-2xl p-5 w-full max-w-md space-y-3">
             <h3 className="font-bold text-lg">{editing ? 'Edit Item' : 'Add Food Item'}</h3>
-            <input
-              required
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-              placeholder="Item Name"
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
-            />
-            <select
-              required
-              value={categoryId}
-              onChange={(e) => setCategoryId(e.target.value)}
-              className="w-full px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
-            >
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
+            <div className="grid grid-cols-3 gap-2">
+              <input
+                value={sku}
+                onChange={(e) => setSku(e.target.value)}
+                placeholder="SKU (e.g. TIF-001)"
+                className="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent text-sm"
+              />
+              <input
+                required
+                value={name}
+                onChange={(e) => setName(e.target.value)}
+                placeholder="Item Name"
+                className="col-span-2 px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+              />
+            </div>
             <div className="grid grid-cols-2 gap-2">
+              <select
+                required
+                value={categoryId}
+                onChange={(e) => setCategoryId(e.target.value)}
+                className="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                value={unit}
+                onChange={(e) => setUnit(e.target.value as any)}
+                className="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800"
+              >
+                <option value="Plate">Plate</option>
+                <option value="Piece">Piece</option>
+                <option value="Cup">Cup</option>
+                <option value="Glass">Glass</option>
+                <option value="Portion">Portion</option>
+              </select>
+            </div>
+            <div className="grid grid-cols-3 gap-2">
               <input
                 required
                 type="number"
@@ -289,10 +342,22 @@ export function ItemsPage() {
                 step="0.01"
                 value={purchaseCost}
                 onChange={(e) => setPurchaseCost(e.target.value)}
-                placeholder="Cost (Optional)"
+                placeholder="Cost"
+                className="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
+              />
+              <input
+                type="number"
+                step="0.5"
+                value={gstRatePercent}
+                onChange={(e) => setGstRatePercent(e.target.value)}
+                placeholder="GST %"
                 className="px-3 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-transparent"
               />
             </div>
+            <label className="flex items-center gap-2 text-sm font-medium">
+              <input type="checkbox" checked={gstApplicable} onChange={(e) => setGstApplicable(e.target.checked)} />
+              GST Applicable on this item
+            </label>
             <input
               value={description}
               onChange={(e) => setDescription(e.target.value)}

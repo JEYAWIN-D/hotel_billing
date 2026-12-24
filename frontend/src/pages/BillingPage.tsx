@@ -40,6 +40,7 @@ import {
 } from '../lib/print';
 import { useAuth } from '../context/AuthContext';
 import { useShortcuts } from '../context/ShortcutContext';
+import { useLanguage } from '../context/LanguageContext';
 
 interface Category {
   id: string;
@@ -48,13 +49,25 @@ interface Category {
 
 interface MenuItem {
   id: string;
+  sku?: string | null;
   name: string;
   categoryId: string;
   category: { id: string; name: string };
   sellingPrice: number;
+  unit: string;
+  allowDecimalQty: boolean;
+  gstApplicable: boolean;
+  gstRatePercent: number;
+  priceVerifyFlag: boolean;
   isAvailable: boolean;
   isFrequent: boolean;
   barcode?: string | null;
+}
+
+interface AddonOption {
+  id: string;
+  name: string;
+  price: number;
 }
 
 interface CartLine {
@@ -62,6 +75,10 @@ interface CartLine {
   name: string;
   unitPrice: number;
   quantity: number;
+  allowDecimalQty: boolean;
+  gstApplicable: boolean;
+  gstRatePercent: number;
+  addons: AddonOption[];
   discountAmount: number;
   remarks: string;
 }
@@ -107,18 +124,71 @@ const PAYMENT_METHOD_LABELS: Record<PaymentMethod, string> = {
 
 const DIGITAL_METHODS = new Set<PaymentMethod>(['GPAY', 'UPI', 'PHONEPE', 'PAYTM', 'CARD', 'BANK_TRANSFER']);
 
+const CATEGORY_COLORS = [
+  'border-t-amber-500',
+  'border-t-teal-500',
+  'border-t-orange-500',
+  'border-t-rose-500',
+  'border-t-emerald-500',
+  'border-t-indigo-500',
+  'border-t-purple-500',
+  'border-t-cyan-500',
+  'border-t-lime-500',
+];
+
+const CATEGORY_DOT_COLORS = [
+  'bg-amber-500',
+  'bg-teal-500',
+  'bg-orange-500',
+  'bg-rose-500',
+  'bg-emerald-500',
+  'bg-indigo-500',
+  'bg-purple-500',
+  'bg-cyan-500',
+  'bg-lime-500',
+];
+
+const MEAL_GROUPS = [
+  {
+    id: 'BREAKFAST',
+    name: 'Breakfast',
+    color: 'bg-amber-500',
+    categories: ['Breakfast', 'Tiffin', 'Regular Dosa', 'Masala Dosa', 'Ghee & Butter Dosa', 'Podi Dosa', 'Special Dosa', 'Premium Dosa', 'Beverages'],
+  },
+  {
+    id: 'LUNCH',
+    name: 'Lunch',
+    color: 'bg-emerald-500',
+    categories: ['Lunch', 'Meals', 'Variety Rice', 'Briyani', 'Main Course'],
+  },
+  {
+    id: 'DINNER',
+    name: 'Dinner',
+    color: 'bg-indigo-500',
+    categories: ['Dinner', 'Tiffin', 'Regular Dosa', 'Masala Dosa', 'Ghee & Butter Dosa', 'Podi Dosa', 'Special Dosa', 'Premium Dosa', 'Main Course', 'Briyani', 'Beverages'],
+  },
+  {
+    id: 'SNACKS',
+    name: 'Snacks',
+    color: 'bg-rose-500',
+    categories: ['Snacks', 'Beverages', 'Special Items'],
+  },
+] as const;
+
 export function BillingPage() {
   const { user } = useAuth();
   const { setShowHelp, registerActionHandler } = useShortcuts();
+  const { lang, setLang, t, tCat, tItem } = useLanguage();
   const qc = useQueryClient();
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const customerInputRef = useRef<HTMLInputElement>(null);
   const cashReceivedRef = useRef<HTMLInputElement>(null);
 
-  const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
+  const [selectedCategory, setSelectedCategory] = useState<string>('FREQUENT');
   const [searchTerm, setSearchTerm] = useState('');
   const [orderType, setOrderType] = useState<BillOrderType>('DINE_IN');
+  const [tableNumber, setTableNumber] = useState('');
   const [cart, setCart] = useState<CartLine[]>([]);
   const [selectedLineIndex, setSelectedLineIndex] = useState<number | null>(null);
   const [selectedPackaging, setSelectedPackaging] = useState<SelectedPackagingLine[]>([]);
@@ -191,6 +261,11 @@ export function BillingPage() {
     queryFn: () => api.get<MenuItem[]>('/catalog/items'),
   });
 
+  const { data: availableAddons = [] } = useQuery({
+    queryKey: ['addons'],
+    queryFn: () => api.get<AddonOption[]>('/catalog/addons'),
+  });
+
   const { data: heldBills = [], refetch: refetchHeld } = useQuery({
     queryKey: ['held-bills'],
     queryFn: () => api.get<PrintableBill[]>('/bills/held'),
@@ -212,29 +287,63 @@ export function BillingPage() {
 
   const currency = settings?.currencySymbol || '₹';
 
+  const categoryColorIndex = useMemo(() => {
+    const map = new Map<string, number>();
+    categories.forEach((c, idx) => map.set(c.id, idx % CATEGORY_COLORS.length));
+    return map;
+  }, [categories]);
+
+  const categoryCounts = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const it of items) {
+      map.set(it.categoryId, (map.get(it.categoryId) ?? 0) + 1);
+    }
+    return map;
+  }, [items]);
+
+  const cartQtyMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of cart) {
+      map.set(c.itemId, c.quantity);
+    }
+    return map;
+  }, [cart]);
+
   const filteredItems = useMemo(() => {
     return items.filter((item) => {
-      if (selectedCategory === 'FREQUENT' && !item.isFrequent) return false;
-      if (selectedCategory !== 'ALL' && selectedCategory !== 'FREQUENT' && item.categoryId !== selectedCategory) {
-        return false;
-      }
+      // When searching, search across ALL items regardless of category tab so cashiers find items instantly!
       if (searchTerm.trim()) {
         const q = searchTerm.trim().toLowerCase();
+        const tamilName = tItem(item.name).primary.toLowerCase();
         return (
           item.name.toLowerCase().includes(q) ||
+          tamilName.includes(q) ||
+          (item.sku && item.sku.toLowerCase().includes(q)) ||
+          item.category.name.toLowerCase().includes(q) ||
           (item.barcode && item.barcode.toLowerCase().includes(q))
         );
       }
+      if (selectedCategory === 'FREQUENT' && !item.isFrequent) return false;
+      const mealGroup = MEAL_GROUPS.find((g) => g.id === selectedCategory);
+      if (mealGroup) {
+        return (mealGroup.categories as readonly string[]).includes(item.category?.name);
+      }
+      if (selectedCategory !== 'ALL' && selectedCategory !== 'FREQUENT' && item.categoryId !== selectedCategory) {
+        return false;
+      }
       return true;
     });
-  }, [items, selectedCategory, searchTerm]);
+  }, [items, selectedCategory, searchTerm, tItem]);
 
   const totals = useMemo(() => {
     return calculateBillTotals({
       items: cart.map((c) => ({
         quantity: c.quantity,
         unitPrice: c.unitPrice,
+        addonsTotal: c.addons.reduce((s, a) => s + a.price, 0),
         discountAmount: c.discountAmount,
+        gstApplicable: c.gstApplicable,
+        gstRatePercent: c.gstRatePercent,
       })),
       packagingItems: selectedPackaging.map((pk) => ({
         quantity: pk.quantity,
@@ -332,6 +441,10 @@ export function BillingPage() {
           name: item.name,
           unitPrice: item.sellingPrice,
           quantity: 1,
+          allowDecimalQty: item.allowDecimalQty,
+          gstApplicable: item.gstApplicable,
+          gstRatePercent: item.gstRatePercent,
+          addons: [],
           discountAmount: 0,
           remarks: '',
         },
@@ -377,6 +490,7 @@ export function BillingPage() {
     setSelectedLineIndex(null);
     setSelectedPackaging([]);
     setSelectedPkgIndex(null);
+    setTableNumber('');
     setCustomerName('');
     setCustomerMobile('');
     setDiscountType('NONE');
@@ -466,13 +580,14 @@ export function BillingPage() {
       const created = await api.post<PrintableBill>('/bills', {
         idempotencyKey,
         orderType,
+        tableNumber: orderType === 'DINE_IN' && tableNumber.trim() ? tableNumber.trim() : null,
         customerName: customerName.trim() || null,
         customerMobile: customerMobile.trim() || null,
         items: cart.map((c) => ({
           itemId: c.itemId,
           quantity: c.quantity,
-          unitPrice: c.unitPrice,
           discountAmount: c.discountAmount,
+          addons: c.addons,
           remarks: c.remarks || null,
         })),
         packagingItems: selectedPackaging.map((pk) => ({
@@ -556,6 +671,10 @@ export function BillingPage() {
         name: it.itemName,
         unitPrice: it.unitPrice,
         quantity: it.quantity,
+        allowDecimalQty: false,
+        gstApplicable: true,
+        gstRatePercent: 5,
+        addons: it.addonsJson || [],
         discountAmount: it.discountAmount || 0,
         remarks: it.remarks || '',
       }))
@@ -805,103 +924,195 @@ export function BillingPage() {
       )}
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
-        {/* LEFT SIDE: ITEM SELECTION */}
+        {/* LEFT SIDE: EASY-NAV CATEGORY RAIL + BIG TOUCH ITEM CARDS */}
         <div className="lg:col-span-7 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
-          <div className="p-3 border-b border-slate-200 dark:border-slate-800 space-y-2.5">
-            <div className="flex gap-2">
-              <div className="relative flex-1">
-                <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-3" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && filteredItems.length > 0) {
-                      e.preventDefault();
-                      addItemToCart(filteredItems[0]);
-                      setSearchTerm('');
-                    }
-                  }}
-                  placeholder="Search item / barcode... (F2 / Ctrl+F / Ctrl+K, Enter adds)"
-                  className="w-full pl-11 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base focus:ring-2 focus:ring-amber-500 outline-none"
-                />
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowHelp(true)}
-                className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5"
-              >
-                <Keyboard className="w-4 h-4 text-amber-600" />
-                <span className="hidden sm:inline">Help (F12)</span>
-              </button>
+          <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
+            <div className="relative flex-1 min-w-[200px]">
+              <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-3" />
+              <input
+                ref={searchInputRef}
+                type="text"
+                value={searchTerm}
+                onChange={(e) => setSearchTerm(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && filteredItems.length > 0) {
+                    e.preventDefault();
+                    addItemToCart(filteredItems[0]);
+                    setSearchTerm('');
+                  }
+                }}
+                placeholder={t('search_placeholder')}
+                className="w-full pl-11 pr-8 py-2.5 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-base focus:ring-2 focus:ring-amber-500 outline-none"
+              />
+              {searchTerm && (
+                <button
+                  type="button"
+                  onClick={() => setSearchTerm('')}
+                  className="absolute right-2.5 top-2.5 text-xs px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-700 font-bold"
+                >
+                  ✕
+                </button>
+              )}
             </div>
 
-            <div className="flex gap-2 overflow-x-auto pb-1">
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('ALL')}
-                className={`px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${
-                  selectedCategory === 'ALL' ? 'bg-amber-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
-                }`}
-              >
-                All Items
-              </button>
-              <button
-                type="button"
-                onClick={() => setSelectedCategory('FREQUENT')}
-                className={`px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap flex items-center gap-1.5 ${
-                  selectedCategory === 'FREQUENT' ? 'bg-amber-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
-                }`}
-              >
-                <Star className="w-4 h-4" /> Frequent
-              </button>
-              {categories.map((cat) => (
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs font-bold">
+              {(
+                [
+                  { id: 'ta', label: 'தமிழ்' },
+                  { id: 'both', label: 'த+EN' },
+                  { id: 'en', label: 'EN' },
+                ] as const
+              ).map((opt) => (
                 <button
-                  key={cat.id}
+                  key={opt.id}
                   type="button"
-                  onClick={() => setSelectedCategory(cat.id)}
-                  className={`px-3.5 py-2 rounded-xl text-sm font-semibold whitespace-nowrap ${
-                    selectedCategory === cat.id ? 'bg-amber-600 text-white' : 'bg-slate-100 dark:bg-slate-800'
+                  onClick={() => setLang(opt.id)}
+                  className={`px-2.5 py-1.5 rounded-lg ${
+                    lang === opt.id ? 'bg-amber-600 text-white' : 'text-slate-600 dark:text-slate-300'
                   }`}
                 >
-                  {cat.name}
+                  {opt.label}
                 </button>
               ))}
             </div>
+
+            <button
+              type="button"
+              onClick={() => setShowHelp(true)}
+              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-xs font-semibold flex items-center gap-1.5"
+            >
+              <Keyboard className="w-4 h-4 text-amber-600" />
+              <span className="hidden sm:inline">{t('shortcuts_btn')}</span>
+            </button>
           </div>
 
-          <div className="flex-1 overflow-y-auto p-3 grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-2.5 content-start">
-            {filteredItems.map((item) => (
+          <div className="flex-1 flex min-h-0">
+            {/* Vertical Color-Coded Category Rail (all categories visible without horizontal scrolling) */}
+            <div className="w-36 sm:w-44 shrink-0 border-r border-slate-200 dark:border-slate-800 overflow-y-auto p-2 space-y-1.5 bg-slate-50/70 dark:bg-slate-950/40">
               <button
-                key={item.id}
                 type="button"
-                onClick={() => addItemToCart(item)}
-                disabled={!item.isAvailable}
-                className={`text-left p-3.5 rounded-2xl border transition active:scale-[0.97] flex flex-col justify-between min-h-[108px] ${
-                  item.isAvailable
-                    ? 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-amber-500 hover:shadow-md'
-                    : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 opacity-50 cursor-not-allowed'
+                onClick={() => {
+                  setSearchTerm('');
+                  setSelectedCategory('FREQUENT');
+                }}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-1 transition ${
+                  selectedCategory === 'FREQUENT' && !searchTerm
+                    ? 'bg-amber-600 text-white shadow-sm'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
                 }`}
               >
-                <div>
-                  <div className="flex items-start justify-between gap-1">
-                    <span className="text-[11px] font-medium uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                      {item.category?.name}
-                    </span>
-                    {item.isFrequent && <Star className="w-3.5 h-3.5 text-amber-500 fill-amber-500 shrink-0" />}
-                  </div>
-                  <div className="font-bold text-base text-slate-900 dark:text-white mt-1 leading-snug line-clamp-2">
-                    {item.name}
-                  </div>
-                </div>
-                <div className="mt-2 flex items-center justify-between">
-                  <span className="text-lg font-extrabold text-amber-600 dark:text-amber-400">
-                    {currency}{item.sellingPrice.toFixed(0)}
-                  </span>
-                </div>
+                <span className="flex items-center gap-1.5 truncate">
+                  <Star className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{t('frequent_items')}</span>
+                </span>
               </button>
-            ))}
+
+              <button
+                type="button"
+                onClick={() => {
+                  setSearchTerm('');
+                  setSelectedCategory('ALL');
+                }}
+                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-1 transition ${
+                  selectedCategory === 'ALL' && !searchTerm
+                    ? 'bg-amber-600 text-white shadow-sm'
+                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
+                }`}
+              >
+                <span className="truncate">{t('all_items')}</span>
+                <span className="text-[10px] opacity-75">{items.length}</span>
+              </button>
+
+              <div className="pt-1 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
+                {MEAL_GROUPS.map((grp) => {
+                  const count = items.filter((it) =>
+                    (grp.categories as readonly string[]).includes(it.category?.name)
+                  ).length;
+                  const active = selectedCategory === grp.id && !searchTerm;
+                  return (
+                    <button
+                      key={grp.id}
+                      type="button"
+                      onClick={() => {
+                        setSearchTerm('');
+                        setSelectedCategory(grp.id);
+                      }}
+                      className={`w-full text-left px-3 py-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-between gap-1.5 transition ${
+                        active
+                          ? 'bg-slate-900 dark:bg-amber-600 text-white shadow-sm'
+                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 min-w-0">
+                        <span className={`w-3 h-3 rounded-full shrink-0 ${grp.color}`} />
+                        <span className="truncate">{tCat(grp.name)}</span>
+                      </span>
+                      <span className="text-[11px] opacity-75 shrink-0">{count}</span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Touch-Friendly Auto-Sizing Item Cards */}
+            <div className="flex-1 overflow-y-auto p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
+              {filteredItems.map((item) => {
+                const colorIdx = categoryColorIndex.get(item.categoryId) ?? 0;
+                const inCartQty = cartQtyMap.get(item.id) ?? 0;
+                const label = tItem(item.name);
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => addItemToCart(item)}
+                    disabled={!item.isAvailable}
+                    className={`relative text-left p-3 rounded-2xl border border-t-4 transition active:scale-[0.97] flex flex-col justify-between min-h-[104px] h-auto ${
+                      CATEGORY_COLORS[colorIdx]
+                    } ${
+                      inCartQty > 0
+                        ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-500 ring-1 ring-amber-500/40'
+                        : item.isAvailable
+                        ? 'bg-slate-50 dark:bg-slate-800/80 border-slate-200 dark:border-slate-700 hover:border-amber-500 hover:shadow-md'
+                        : 'bg-slate-100 dark:bg-slate-900 border-slate-200 dark:border-slate-800 opacity-50 cursor-not-allowed'
+                    }`}
+                  >
+                    {inCartQty > 0 && (
+                      <span className="absolute -top-2 -right-2 px-2 py-0.5 rounded-full bg-emerald-600 text-white text-xs font-extrabold shadow">
+                        ×{inCartQty}
+                      </span>
+                    )}
+                    <div>
+                      <div className="text-[10px] font-semibold text-slate-500 dark:text-slate-400 truncate">
+                        {tCat(item.category?.name)}
+                      </div>
+                      <div className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white mt-0.5 leading-snug">
+                        {label.primary}
+                      </div>
+                      {label.secondary && (
+                        <div className="text-[11px] text-slate-500 dark:text-slate-400 leading-tight mt-0.5">
+                          {label.secondary}
+                        </div>
+                      )}
+                    </div>
+                    <div className="mt-2 flex items-center justify-between gap-1">
+                      <span className="text-lg font-black text-amber-600 dark:text-amber-400">
+                        {currency}{item.sellingPrice.toFixed(0)}
+                      </span>
+                      {item.priceVerifyFlag && (
+                        <span className="text-[9px] px-1.5 py-0.5 rounded bg-rose-100 text-rose-700 font-bold">
+                          VERIFY
+                        </span>
+                      )}
+                    </div>
+                  </button>
+                );
+              })}
+              {filteredItems.length === 0 && (
+                <div className="col-span-full text-center py-12 text-slate-400">
+                  No matching items found.
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
@@ -911,10 +1122,10 @@ export function BillingPage() {
             <div className="flex gap-1">
               {(
                 [
-                  { id: 'DINE_IN', label: 'Dine-In', key: 'Alt+7' },
-                  { id: 'PARCEL', label: 'Parcel', key: 'Alt+8' },
-                  { id: 'DELIVERY', label: 'Delivery', key: 'Alt+9' },
-                  { id: 'SCHEDULED', label: 'Scheduled', key: 'Alt+0' },
+                  { id: 'DINE_IN', label: t('dine_in'), key: 'Alt+7' },
+                  { id: 'PARCEL', label: t('parcel'), key: 'Alt+8' },
+                  { id: 'DELIVERY', label: t('delivery'), key: 'Alt+9' },
+                  { id: 'SCHEDULED', label: t('scheduled'), key: 'Alt+0' },
                 ] as const
               ).map((ot) => (
                 <button
@@ -941,33 +1152,41 @@ export function BillingPage() {
                   : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-300'
               }`}
             >
-              <Package className="w-3.5 h-3.5" /> Packaging ({selectedPackaging.length}) <span className="text-[9px] opacity-80">Alt+P</span>
+              <Package className="w-3.5 h-3.5" /> {t('packaging_btn')} ({selectedPackaging.length}) <span className="text-[9px] opacity-80">Alt+P</span>
             </button>
           </div>
 
-          <div className="p-3 border-b border-slate-200 dark:border-slate-800 grid grid-cols-2 gap-2">
+          <div className="p-3 border-b border-slate-200 dark:border-slate-800 grid grid-cols-3 gap-2">
             <input
               ref={customerInputRef}
               type="text"
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              placeholder="Customer Name (F3)"
+              placeholder={t('customer_name')}
               className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:ring-2 focus:ring-amber-500"
             />
             <input
               type="tel"
               value={customerMobile}
               onChange={(e) => setCustomerMobile(e.target.value)}
-              placeholder="Mobile Number"
+              placeholder={t('mobile_number')}
               className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:ring-2 focus:ring-amber-500"
+            />
+            <input
+              type="text"
+              value={tableNumber}
+              onChange={(e) => setTableNumber(e.target.value)}
+              placeholder={t('table_number')}
+              disabled={orderType !== 'DINE_IN'}
+              className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-sm outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-40"
             />
           </div>
 
           <div className="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800">
             {cart.length === 0 ? (
               <div className="h-full flex flex-col items-center justify-center text-slate-400 p-6 text-center">
-                <p className="font-medium">No items in current bill</p>
-                <p className="text-xs mt-1">Tap any item card or press F2 to search</p>
+                <p className="font-bold text-base">{t('empty_cart')}</p>
+                <p className="text-xs mt-1">{t('empty_cart_hint')}</p>
               </div>
             ) : (
               cart.map((line, idx) => (
@@ -980,7 +1199,7 @@ export function BillingPage() {
                 >
                   <div className="flex items-center justify-between gap-2">
                     <div className="min-w-0 flex-1">
-                      <div className="font-semibold text-sm truncate">{line.name}</div>
+                      <div className="font-bold text-sm truncate">{tItem(line.name).primary}</div>
                       <div className="text-xs text-slate-500">
                         {currency}{line.unitPrice.toFixed(2)} × {line.quantity}
                         {line.discountAmount > 0 && ` (-${currency}${line.discountAmount.toFixed(2)})`}
@@ -998,7 +1217,19 @@ export function BillingPage() {
                       >
                         <Minus className="w-4 h-4" />
                       </button>
-                      <span className="w-7 text-center font-bold">{line.quantity}</span>
+                      <input
+                        type="number"
+                        min={line.allowDecimalQty ? 0.25 : 1}
+                        step={line.allowDecimalQty ? 0.25 : 1}
+                        value={line.quantity}
+                        onChange={(e) => {
+                          const raw = Number(e.target.value);
+                          if (!Number.isFinite(raw) || raw <= 0) return;
+                          const val = line.allowDecimalQty ? raw : Math.max(1, Math.floor(raw));
+                          setCart((prev) => prev.map((it, i) => (i === idx ? { ...it, quantity: val } : it)));
+                        }}
+                        className="w-11 text-center font-bold bg-slate-100 dark:bg-slate-800 rounded-lg py-1 text-sm outline-none"
+                      />
                       <button
                         type="button"
                         onClick={(e) => {
@@ -1012,7 +1243,12 @@ export function BillingPage() {
                     </div>
 
                     <div className="w-20 text-right font-bold text-sm">
-                      {currency}{Math.max(0, line.quantity * line.unitPrice - line.discountAmount).toFixed(2)}
+                      {currency}
+                      {Math.max(
+                        0,
+                        line.quantity * (line.unitPrice + line.addons.reduce((s, a) => s + a.price, 0)) -
+                          line.discountAmount
+                      ).toFixed(2)}
                     </div>
 
                     <button
@@ -1027,7 +1263,7 @@ export function BillingPage() {
                     </button>
                   </div>
 
-                  <div className="mt-1 flex items-center gap-2">
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5">
                     <MessageSquare className="w-3 h-3 text-slate-400 shrink-0" />
                     <input
                       type="text"
@@ -1036,21 +1272,56 @@ export function BillingPage() {
                         const val = e.target.value;
                         setCart((prev) => prev.map((it, i) => (i === idx ? { ...it, remarks: val } : it)));
                       }}
-                      placeholder="Remark..."
-                      className="flex-1 text-xs bg-transparent outline-none text-slate-500"
+                      placeholder="Note (e.g. Less spicy, Extra crispy)..."
+                      className="flex-1 min-w-[120px] text-xs bg-transparent outline-none text-slate-500"
                     />
-                    <input
-                      type="number"
-                      min={0}
-                      value={line.discountAmount || ''}
-                      onChange={(e) => {
-                        const val = Math.max(0, Number(e.target.value) || 0);
-                        setCart((prev) => prev.map((it, i) => (i === idx ? { ...it, discountAmount: val } : it)));
-                      }}
-                      placeholder="Item Disc ₹"
-                      className="w-20 text-xs text-right bg-slate-100 dark:bg-slate-800 rounded px-1.5 py-0.5 outline-none"
-                    />
+                    {availableAddons.length > 0 && (
+                      <select
+                        value=""
+                        onChange={(e) => {
+                          const addon = availableAddons.find((a) => a.id === e.target.value);
+                          if (!addon) return;
+                          setCart((prev) =>
+                            prev.map((it, i) =>
+                              i === idx && !it.addons.some((x) => x.id === addon.id)
+                                ? { ...it, addons: [...it.addons, addon] }
+                                : it
+                            )
+                          );
+                        }}
+                        className="text-[11px] bg-slate-100 dark:bg-slate-800 rounded px-1.5 py-0.5 outline-none"
+                      >
+                        <option value="">+ Add-on</option>
+                        {availableAddons.map((a) => (
+                          <option key={a.id} value={a.id}>
+                            {a.name} (+{currency}{a.price})
+                          </option>
+                        ))}
+                      </select>
+                    )}
                   </div>
+                  {line.addons.length > 0 && (
+                    <div className="mt-1 flex flex-wrap gap-1">
+                      {line.addons.map((a) => (
+                        <button
+                          key={a.id}
+                          type="button"
+                          onClick={() =>
+                            setCart((prev) =>
+                              prev.map((it, i) =>
+                                i === idx
+                                  ? { ...it, addons: it.addons.filter((x) => x.id !== a.id) }
+                                  : it
+                              )
+                            )
+                          }
+                          className="text-[10px] px-1.5 py-0.5 rounded bg-amber-100 dark:bg-amber-900/50 text-amber-800 dark:text-amber-200 font-semibold"
+                        >
+                          +{a.name} ({currency}{a.price}) ×
+                        </button>
+                      ))}
+                    </div>
+                  )}
                 </div>
               ))
             )}
@@ -1061,12 +1332,12 @@ export function BillingPage() {
             <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
               <label className="flex items-center gap-1.5 cursor-pointer font-medium">
                 <input type="checkbox" checked={gstEnabled} onChange={(e) => setGstEnabled(e.target.checked)} className="w-4 h-4 accent-amber-600" />
-                GST ({settings?.gstRatePercent ?? 5}%)
+                {t('gst_label')} ({settings?.gstRatePercent ?? 5}%)
               </label>
 
               <label className="flex items-center gap-1.5 cursor-pointer font-medium">
                 <input type="checkbox" checked={generateToken} onChange={(e) => setGenerateToken(e.target.checked)} className="w-4 h-4 accent-amber-600" />
-                Token
+                {t('token_label')}
               </label>
 
               <button
@@ -1074,35 +1345,41 @@ export function BillingPage() {
                 onClick={() => setShowDiscountModal(true)}
                 className="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-700 border border-slate-300 dark:border-slate-600 font-semibold flex items-center gap-1"
               >
-                <Percent className="w-3.5 h-3.5" /> Disc / Round (F7)
+                <Percent className="w-3.5 h-3.5" /> {t('disc_round_btn')}
               </button>
             </div>
 
             <div className="text-xs space-y-1">
               <div className="flex justify-between text-slate-500">
-                <span>Food Subtotal</span>
+                <span>{t('food_subtotal')}</span>
                 <span>{currency}{totals.subtotal.toFixed(2)}</span>
               </div>
               {totals.packagingTotal > 0 && (
                 <div className="flex justify-between text-blue-600 font-semibold">
-                  <span>Packaging Charges ({selectedPackaging.length} items)</span>
+                  <span>{t('packaging_charges')} ({selectedPackaging.length})</span>
                   <span>+{currency}{totals.packagingTotal.toFixed(2)}</span>
                 </div>
               )}
               {totalDiscount > 0 && (
                 <div className="flex justify-between text-emerald-600 font-semibold">
-                  <span>Discount {discountReason ? `(${discountReason})` : ''}</span>
+                  <span>{t('discount')} {discountReason ? `(${discountReason})` : ''}</span>
                   <span>-{currency}{totalDiscount.toFixed(2)}</span>
+                </div>
+              )}
+              {gstEnabled && totals.taxAmount > 0 && (
+                <div className="flex justify-between text-slate-600 dark:text-slate-300">
+                  <span>GST (CGST {currency}{totals.cgstAmount.toFixed(2)} + SGST {currency}{totals.sgstAmount.toFixed(2)})</span>
+                  <span>+{currency}{totals.taxAmount.toFixed(2)}</span>
                 </div>
               )}
               {totals.roundOff !== 0 && (
                 <div className="flex justify-between text-amber-600">
-                  <span>Round-Off ({roundingMode})</span>
+                  <span>{t('round_off')} ({roundingMode})</span>
                   <span>{totals.roundOff > 0 ? `+${totals.roundOff.toFixed(2)}` : totals.roundOff.toFixed(2)}</span>
                 </div>
               )}
               <div className="flex justify-between items-baseline pt-1 border-t border-slate-200 dark:border-slate-700">
-                <span className="font-bold text-sm">Final Payable</span>
+                <span className="font-bold text-sm">{t('final_payable')}</span>
                 <span className="text-2xl font-extrabold text-amber-600 dark:text-amber-400">
                   {currency}{totals.finalAmount.toFixed(2)}
                 </span>
@@ -1113,12 +1390,12 @@ export function BillingPage() {
             <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
               {(
                 [
-                  { id: 'CASH', label: 'Cash', key: 'Alt+1' },
-                  { id: 'GPAY', label: 'GPay', key: 'Alt+2' },
-                  { id: 'PHONEPE', label: 'PhonePe', key: 'Alt+3' },
-                  { id: 'CARD', label: 'Card', key: 'Alt+4' },
-                  { id: 'CREDIT_PENDING', label: 'Pending', key: 'Alt+5' },
-                  { id: 'OTHER', label: 'Other', key: 'Alt+6' },
+                  { id: 'CASH', label: t('cash'), key: 'Alt+1' },
+                  { id: 'GPAY', label: t('gpay'), key: 'Alt+2' },
+                  { id: 'PHONEPE', label: t('phonepe'), key: 'Alt+3' },
+                  { id: 'CARD', label: t('card'), key: 'Alt+4' },
+                  { id: 'CREDIT_PENDING', label: t('pending'), key: 'Alt+5' },
+                  { id: 'OTHER', label: t('other'), key: 'Alt+6' },
                 ] as const
               ).map((m) => (
                 <button
@@ -1147,7 +1424,7 @@ export function BillingPage() {
                     : 'bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border-blue-300'
                 }`}
               >
-                <span className="flex items-center gap-0.5"><Split className="w-3 h-3" /> Split</span>
+                <span className="flex items-center gap-0.5"><Split className="w-3 h-3" /> {t('split')}</span>
                 <span className="text-[8px] opacity-80">F6</span>
               </button>
             </div>
@@ -1166,10 +1443,10 @@ export function BillingPage() {
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => submitBill('COMPLETE_AND_PRINT')}
-                className="col-span-2 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
+                className="col-span-2 py-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-base sm:text-lg shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
               >
                 <Printer className="w-5 h-5" />
-                BILL &amp; PRINT (F8)
+                {t('bill_and_print')}
               </button>
 
               <button
@@ -1177,7 +1454,7 @@ export function BillingPage() {
                 onClick={openPaymentModal}
                 className="py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs flex items-center justify-center gap-1.5"
               >
-                <CreditCard className="w-4 h-4" /> Split / Cash Change (F6)
+                <CreditCard className="w-4 h-4" /> {t('split_pay_btn')}
               </button>
 
               <button
@@ -1186,25 +1463,25 @@ export function BillingPage() {
                 onClick={() => submitBill('SAVE_ONLY')}
                 className="py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs flex items-center justify-center gap-1.5"
               >
-                <Save className="w-4 h-4" /> Save (Ctrl+S)
+                <Save className="w-4 h-4" /> {t('save_btn')}
               </button>
             </div>
 
             <div className="grid grid-cols-5 gap-1.5">
-              <button type="button" onClick={resetBill} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[11px] font-semibold flex flex-col items-center">
-                <RotateCcw className="w-3.5 h-3.5" /> New (F1)
+              <button type="button" onClick={resetBill} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[10px] font-semibold flex flex-col items-center">
+                <RotateCcw className="w-3.5 h-3.5" /> {t('new_btn')}
               </button>
-              <button type="button" onClick={() => submitBill('HOLD')} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[11px] font-semibold flex flex-col items-center">
-                <PauseCircle className="w-3.5 h-3.5 text-amber-600" /> Hold (F4)
+              <button type="button" onClick={() => submitBill('HOLD')} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[10px] font-semibold flex flex-col items-center">
+                <PauseCircle className="w-3.5 h-3.5 text-amber-600" /> {t('hold_btn')}
               </button>
-              <button type="button" onClick={() => setShowHeldModal(true)} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[11px] font-semibold flex flex-col items-center">
-                <PlayCircle className="w-3.5 h-3.5 text-blue-600" /> Resume (F5)
+              <button type="button" onClick={() => setShowHeldModal(true)} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[10px] font-semibold flex flex-col items-center">
+                <PlayCircle className="w-3.5 h-3.5 text-blue-600" /> {t('resume_btn')}
               </button>
-              <button type="button" onClick={handleReprint} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[11px] font-semibold flex flex-col items-center">
-                <Printer className="w-3.5 h-3.5" /> Reprint (Ctrl+P)
+              <button type="button" onClick={handleReprint} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 text-[10px] font-semibold flex flex-col items-center">
+                <Printer className="w-3.5 h-3.5" /> {t('reprint_btn')}
               </button>
-              <button type="button" onClick={() => setShowCancelModal(true)} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-900 text-rose-600 text-[11px] font-semibold flex flex-col items-center">
-                <XCircle className="w-3.5 h-3.5" /> Cancel (F9)
+              <button type="button" onClick={() => setShowCancelModal(true)} className="py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-rose-200 dark:border-rose-900 text-rose-600 text-[10px] font-semibold flex flex-col items-center">
+                <XCircle className="w-3.5 h-3.5" /> {t('cancel_btn')}
               </button>
             </div>
           </div>

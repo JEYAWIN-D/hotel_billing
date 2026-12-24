@@ -35,7 +35,11 @@ function serializeBill(bill: any) {
     itemDiscountTotal: Number(bill.itemDiscountTotal ?? 0),
     additionalCharges: Number(bill.additionalCharges),
     gstRatePercent: Number(bill.gstRatePercent),
+    taxableAmount: Number(bill.taxableAmount ?? 0),
     taxAmount: Number(bill.taxAmount),
+    cgstAmount: Number(bill.cgstAmount ?? 0),
+    sgstAmount: Number(bill.sgstAmount ?? 0),
+    igstAmount: Number(bill.igstAmount ?? 0),
     roundOff: Number(bill.roundOff),
     finalAmount: Number(bill.finalAmount),
     paidAmount: Number(bill.paidAmount),
@@ -353,20 +357,33 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
       });
       const itemMap = new Map(dbItems.map((i) => [i.id, i]));
 
+      const canOverridePrice =
+        req.user!.role === 'ADMIN' ||
+        req.user!.role === 'MANAGER' ||
+        Boolean(req.user!.permissions['items']?.canUpdate);
+
       const resolvedItems = input.items.map((line) => {
         const dbItem = itemMap.get(line.itemId);
         if (!dbItem) {
           throw new AppError(`Item not found: ${line.itemId}`, 400);
         }
-        const unitPrice = line.unitPrice !== undefined ? line.unitPrice : Number(dbItem.sellingPrice);
+        const unitPrice =
+          line.unitPrice !== undefined && canOverridePrice
+            ? line.unitPrice
+            : Number(dbItem.sellingPrice);
+        const addonsTotal = round2((line.addons ?? []).reduce((s, a) => s + a.price, 0));
         const lineDiscount = round2(line.discountAmount ?? 0);
-        const totalPrice = round2(Math.max(0, line.quantity * unitPrice - lineDiscount));
+        const totalPrice = round2(Math.max(0, line.quantity * (unitPrice + addonsTotal) - lineDiscount));
         return {
           itemId: dbItem.id,
           itemName: dbItem.name,
           quantity: line.quantity,
           unitPrice,
+          addonsTotal,
+          addonsJson: line.addons && line.addons.length > 0 ? (line.addons as any) : undefined,
           discountAmount: lineDiscount,
+          gstApplicable: dbItem.gstApplicable,
+          gstRatePercent: Number(dbItem.gstRatePercent),
           totalPrice,
           remarks: line.remarks ?? null,
         };
@@ -425,6 +442,7 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
         additionalCharges: input.additionalCharges ?? 0,
         gstEnabled,
         gstRatePercent,
+        isInterstate: input.isInterstate ?? false,
         roundingMode,
         autoRoundOff:
           input.manualRoundOff !== undefined
@@ -501,6 +519,7 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
           customerMobile: input.customerMobile ?? null,
           status,
           orderType: input.orderType ?? 'DINE_IN',
+          tableNumber: input.tableNumber ?? null,
           paymentStatus,
           subtotal: totals.subtotal,
           packagingTotal: totals.packagingTotal,
@@ -512,7 +531,12 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
           additionalCharges: totals.additionalCharges,
           gstEnabled,
           gstRatePercent,
+          isInterstate: input.isInterstate ?? false,
+          taxableAmount: totals.taxableAmount,
           taxAmount: totals.taxAmount,
+          cgstAmount: totals.cgstAmount,
+          sgstAmount: totals.sgstAmount,
+          igstAmount: totals.igstAmount,
           roundingMode,
           roundOff: totals.roundOff,
           finalAmount: totals.finalAmount,
@@ -525,7 +549,18 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
           notes: input.notes ?? null,
           createdById: req.user!.id,
           items: {
-            create: resolvedItems,
+            create: resolvedItems.map((ri) => ({
+              itemId: ri.itemId,
+              itemName: ri.itemName,
+              quantity: ri.quantity,
+              unitPrice: ri.unitPrice,
+              discountAmount: ri.discountAmount,
+              gstRatePercent: gstEnabled && ri.gstApplicable ? ri.gstRatePercent : 0,
+              taxAmount: gstEnabled && ri.gstApplicable ? round2((ri.totalPrice * ri.gstRatePercent) / 100) : 0,
+              addonsJson: ri.addonsJson,
+              totalPrice: ri.totalPrice,
+              remarks: ri.remarks,
+            })),
           },
           ...(resolvedPackaging.length > 0
             ? { packagingItems: { create: resolvedPackaging } }

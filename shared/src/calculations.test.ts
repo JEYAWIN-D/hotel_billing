@@ -81,3 +81,32 @@ test('calculateBillTotals separates item-level discount, bill-level discount, an
   assert.equal(res.discountAmount, 15);
   assert.equal(res.finalAmount, 175);
 });
+
+test('calculateBillTotals supports GST disabled, item-level GST enabled, and add-ons', () => {
+  const noGst = calculateBillTotals({
+    items: [{ quantity: 2, unitPrice: 70, addonsTotal: 20 }],
+    discountType: 'FIXED',
+    discountValue: 10,
+    gstEnabled: false,
+  });
+  assert.equal(noGst.subtotal, 180);
+  assert.equal(noGst.taxAmount, 0);
+  assert.equal(noGst.cgstAmount, 0);
+  assert.equal(noGst.sgstAmount, 0);
+  assert.equal(noGst.finalAmount, 170);
+
+  const withGst = calculateBillTotals({
+    items: [{ quantity: 2, unitPrice: 100, gstApplicable: true, gstRatePercent: 5 }],
+    discountType: 'PERCENTAGE',
+    discountValue: 10,
+    gstEnabled: true,
+    gstRatePercent: 5,
+    roundingMode: 'NONE',
+  });
+  // Subtotal 200 - 10% (20) = 180 taxable; 5% GST = 9 (4.5 CGST + 4.5 SGST); Final = 189
+  assert.equal(withGst.taxableAmount, 180);
+  assert.equal(withGst.taxAmount, 9);
+  assert.equal(withGst.cgstAmount, 4.5);
+  assert.equal(withGst.sgstAmount, 4.5);
+  assert.equal(withGst.finalAmount, 189);
+});

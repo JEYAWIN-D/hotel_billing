@@ -93,18 +93,48 @@ const updateSettingsSchema = z.object({
 settingsRouter.put('/', authenticate, requirePermission('settings', 'update'), async (req, res, next) => {
   try {
     const data = updateSettingsSchema.parse(req.body);
+    const existing = await prisma.businessSetting.findUnique({ where: { id: 'default' } });
     const updated = await prisma.businessSetting.update({
       where: { id: 'default' },
       data,
     });
-    await recordAudit({
-      userId: req.user?.id,
-      action: 'UPDATE_SETTINGS',
-      entity: 'BusinessSetting',
-      entityId: 'default',
-      newData: data,
+    if (
+      existing &&
+      ((data.gstEnabled !== undefined && data.gstEnabled !== existing.gstEnabled) ||
+        (data.gstRatePercent !== undefined && data.gstRatePercent !== Number(existing.gstRatePercent)))
+    ) {
+      await recordAudit({
+        userId: req.user?.id,
+        action: 'UPDATE_GST_SETTING',
+        entity: 'BusinessSetting',
+        entityId: 'default',
+        oldData: {
+          gstEnabled: existing.gstEnabled,
+          gstRatePercent: Number(existing.gstRatePercent),
+        },
+        newData: {
+          gstEnabled: updated.gstEnabled,
+          gstRatePercent: Number(updated.gstRatePercent),
+          changedBy: req.user?.username,
+          changedAt: new Date().toISOString(),
+        },
+      });
+    } else {
+      await recordAudit({
+        userId: req.user?.id,
+        action: 'UPDATE_SETTINGS',
+        entity: 'BusinessSetting',
+        entityId: 'default',
+        newData: data,
+      });
+    }
+    res.json({
+      ...updated,
+      gstRatePercent: Number(updated.gstRatePercent),
+      maxCashierDiscountPct: Number(updated.maxCashierDiscountPct),
+      maxCashierDiscountAmt: Number(updated.maxCashierDiscountAmt),
+      openingCashBalance: Number(updated.openingCashBalance),
     });
-    res.json({ ...updated, gstRatePercent: Number(updated.gstRatePercent) });
   } catch (err) {
     next(err);
   }

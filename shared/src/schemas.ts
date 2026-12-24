@@ -13,13 +13,21 @@ export const categorySchema = z.object({
 });
 
 export const itemSchema = z.object({
+  sku: z.string().max(40).optional().nullable(),
   name: z.string().min(1).max(120),
   categoryId: z.string().uuid(),
   sellingPrice: z.number().min(0),
   purchaseCost: z.number().min(0).optional().nullable(),
+  unit: z.enum(['Piece', 'Plate', 'Cup', 'Glass', 'Portion']).optional(),
+  allowDecimalQty: z.boolean().optional(),
+  gstApplicable: z.boolean().optional(),
+  gstRatePercent: z.number().min(0).max(50).optional(),
+  displayOrder: z.number().int().min(0).optional(),
+  priceVerifyFlag: z.boolean().optional(),
   description: z.string().max(500).optional().nullable(),
   imageUrl: z.string().max(1000).optional().nullable(),
   isAvailable: z.boolean().optional(),
+  isActive: z.boolean().optional(),
   isFrequent: z.boolean().optional(),
   barcode: z.string().max(64).optional().nullable(),
 });
@@ -49,6 +57,15 @@ export const billItemInputSchema = z.object({
   quantity: z.number().positive(),
   unitPrice: z.number().min(0).optional(),
   discountAmount: z.number().min(0).optional(),
+  addons: z
+    .array(
+      z.object({
+        id: z.string().optional(),
+        name: z.string().min(1).max(80),
+        price: z.number().min(0),
+      })
+    )
+    .optional(),
   remarks: z.string().max(255).optional().nullable(),
 });
 
@@ -73,6 +90,8 @@ export const billPackagingInputSchema = z.object({
 export const createBillSchema = z.object({
   idempotencyKey: z.string().min(8).max(100).optional(),
   orderType: z.enum(['DINE_IN', 'PARCEL', 'DELIVERY', 'SCHEDULED']).optional(),
+  tableNumber: z.string().max(20).optional().nullable(),
+  isInterstate: z.boolean().optional(),
   customerId: z.string().uuid().optional().nullable(),
   customerName: z.string().max(120).optional().nullable(),
   customerMobile: z.string().max(20).optional().nullable(),

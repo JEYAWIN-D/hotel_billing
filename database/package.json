@@ -7,6 +7,7 @@
     "db:push": "prisma db push --schema=prisma/schema.prisma",
     "db:migrate": "prisma migrate dev --schema=prisma/schema.prisma",
     "db:seed": "tsx prisma/seed.ts",
+    "db:menu": "tsx prisma/migrate-menu.ts",
     "db:studio": "prisma studio --schema=prisma/schema.prisma"
   },
   "dependencies": {

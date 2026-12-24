@@ -223,27 +223,57 @@ export function ReportsPage() {
       )}
 
       {tab === 'items' && data && (
-        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
-          <table className="w-full text-sm text-left">
-            <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
-              <tr>
-                <th className="p-3">Item Name</th>
-                <th className="p-3">Category</th>
-                <th className="p-3 text-right">Qty Sold</th>
-                <th className="p-3 text-right">Revenue</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
-              {data.billing.itemWise.map((it: any) => (
-                <tr key={it.itemName}>
-                  <td className="p-3 font-semibold">{it.itemName}</td>
-                  <td className="p-3 text-slate-500">{it.category}</td>
-                  <td className="p-3 text-right">{it.quantity}</td>
-                  <td className="p-3 text-right font-bold">₹{it.revenue.toFixed(2)}</td>
+        <div className="space-y-4">
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div className="text-xs text-slate-500">Dosa Varieties Revenue</div>
+              <div className="text-lg font-bold mt-1">
+                ₹{(data.billing.dosaSales ?? []).reduce((s: number, i: any) => s + i.revenue, 0).toFixed(2)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div className="text-xs text-slate-500">Beverages Revenue</div>
+              <div className="text-lg font-bold mt-1">
+                ₹{(data.billing.beverageSales ?? []).reduce((s: number, i: any) => s + i.revenue, 0).toFixed(2)}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div className="text-xs text-slate-500">Best-Selling Item</div>
+              <div className="text-sm font-bold mt-1 truncate">
+                {data.billing.bestSelling?.[0]?.itemName || '-'}
+              </div>
+            </div>
+            <div className="p-3.5 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+              <div className="text-xs text-slate-500">Peak Hour</div>
+              <div className="text-lg font-bold mt-1">
+                {data.billing.hourlySales?.length
+                  ? `${[...data.billing.hourlySales].sort((a: any, b: any) => b.revenue - a.revenue)[0].hour}:00`
+                  : '-'}
+              </div>
+            </div>
+          </div>
+          <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
+            <table className="w-full text-sm text-left">
+              <thead className="bg-slate-50 dark:bg-slate-800/70 text-xs uppercase text-slate-500">
+                <tr>
+                  <th className="p-3">Item Name</th>
+                  <th className="p-3">Category</th>
+                  <th className="p-3 text-right">Qty Sold</th>
+                  <th className="p-3 text-right">Revenue</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+                {data.billing.itemWise.map((it: any) => (
+                  <tr key={it.itemName}>
+                    <td className="p-3 font-semibold">{it.itemName}</td>
+                    <td className="p-3 text-slate-500">{it.category}</td>
+                    <td className="p-3 text-right">{it.quantity}</td>
+                    <td className="p-3 text-right font-bold">₹{it.revenue.toFixed(2)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
 

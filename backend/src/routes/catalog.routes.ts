@@ -52,19 +52,21 @@ catalogRouter.get('/items', authenticate, async (req, res, next) => {
       where: {
         deletedAt: null,
         ...(categoryId ? { categoryId } : {}),
-        ...(onlyAvailable ? { isAvailable: true } : {}),
+        ...(onlyAvailable ? { isAvailable: true, isActive: true } : {}),
         ...(frequentOnly ? { isFrequent: true } : {}),
         ...(search
           ? {
               OR: [
                 { name: { contains: search, mode: 'insensitive' } },
+                { sku: { contains: search, mode: 'insensitive' } },
                 { barcode: { contains: search, mode: 'insensitive' } },
+                { category: { name: { contains: search, mode: 'insensitive' } } },
               ],
             }
           : {}),
       },
       include: { category: { select: { id: true, name: true } } },
-      orderBy: [{ isFrequent: 'desc' }, { name: 'asc' }],
+      orderBy: [{ displayOrder: 'asc' }, { isFrequent: 'desc' }, { name: 'asc' }],
     });
 
     res.json(
@@ -72,6 +74,7 @@ catalogRouter.get('/items', authenticate, async (req, res, next) => {
         ...i,
         sellingPrice: Number(i.sellingPrice),
         purchaseCost: i.purchaseCost ? Number(i.purchaseCost) : null,
+        gstRatePercent: Number(i.gstRatePercent),
       }))
     );
   } catch (err) {
@@ -84,13 +87,21 @@ catalogRouter.post('/items', authenticate, requirePermission('items', 'create'),
     const data = itemSchema.parse(req.body);
     const created = await prisma.item.create({
       data: {
+        sku: data.sku ?? null,
         name: data.name,
         categoryId: data.categoryId,
         sellingPrice: data.sellingPrice,
         purchaseCost: data.purchaseCost ?? null,
+        unit: data.unit ?? 'Plate',
+        allowDecimalQty: data.allowDecimalQty ?? false,
+        gstApplicable: data.gstApplicable ?? true,
+        gstRatePercent: data.gstRatePercent ?? 5,
+        displayOrder: data.displayOrder ?? 0,
+        priceVerifyFlag: data.priceVerifyFlag ?? false,
         description: data.description ?? null,
         imageUrl: data.imageUrl ?? null,
         isAvailable: data.isAvailable ?? true,
+        isActive: data.isActive ?? true,
         isFrequent: data.isFrequent ?? false,
         barcode: data.barcode ?? null,
       },
@@ -107,6 +118,7 @@ catalogRouter.post('/items', authenticate, requirePermission('items', 'create'),
       ...created,
       sellingPrice: Number(created.sellingPrice),
       purchaseCost: created.purchaseCost ? Number(created.purchaseCost) : null,
+      gstRatePercent: Number(created.gstRatePercent),
     });
   } catch (err) {
     next(err);
@@ -123,19 +135,59 @@ catalogRouter.put('/items/:id', authenticate, requirePermission('items', 'update
       data,
       include: { category: { select: { id: true, name: true } } },
     });
-    await recordAudit({
-      userId: req.user?.id,
-      action: 'UPDATE_ITEM',
-      entity: 'Item',
-      entityId: id,
-      oldData: existing,
-      newData: updated,
-    });
+    const oldPrice = Number(existing.sellingPrice);
+    const newPrice = Number(updated.sellingPrice);
+    if (oldPrice !== newPrice) {
+      await recordAudit({
+        userId: req.user?.id,
+        action: 'PRICE_CHANGE',
+        entity: 'Item',
+        entityId: id,
+        oldData: { previousPrice: oldPrice, name: existing.name },
+        newData: {
+          newPrice,
+          changedBy: req.user?.username,
+          changedAt: new Date().toISOString(),
+        },
+      });
+    } else {
+      await recordAudit({
+        userId: req.user?.id,
+        action: 'UPDATE_ITEM',
+        entity: 'Item',
+        entityId: id,
+        oldData: existing,
+        newData: updated,
+      });
+    }
     res.json({
       ...updated,
-      sellingPrice: Number(updated.sellingPrice),
+      sellingPrice: newPrice,
       purchaseCost: updated.purchaseCost ? Number(updated.purchaseCost) : null,
+      gstRatePercent: Number(updated.gstRatePercent),
     });
+  } catch (err) {
+    next(err);
+  }
+});
+
+catalogRouter.get('/addons', authenticate, async (_req, res, next) => {
+  try {
+    const addons = await prisma.itemAddon.findMany({
+      where: { isActive: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+    res.json(addons.map((a) => ({ ...a, price: Number(a.price) })));
+  } catch (err) {
+    next(err);
+  }
+});
+
+catalogRouter.post('/addons', authenticate, requirePermission('items', 'create'), async (req, res, next) => {
+  try {
+    const data = z.object({ name: z.string().min(1).max(80), price: z.number().min(0) }).parse(req.body);
+    const created = await prisma.itemAddon.create({ data });
+    res.status(201).json({ ...created, price: Number(created.price) });
   } catch (err) {
     next(err);
   }
