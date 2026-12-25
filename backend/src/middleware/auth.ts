@@ -111,7 +111,7 @@ export function requirePermission(module: PermissionModule, action: PermissionAc
       res.status(401).json({ error: 'Authentication required' });
       return;
     }
-    if (req.user.role === 'ADMIN') {
+    if (req.user.role === 'SUPER_ADMIN' || req.user.role === 'ADMIN') {
       next();
       return;
     }

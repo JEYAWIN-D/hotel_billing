@@ -24,9 +24,29 @@ export interface UserSession {
 interface AuthContextValue {
   user: UserSession | null;
   loading: boolean;
-  login: (username: string, password: string) => Promise<void>;
+  login: (username: string, password: string) => Promise<UserSession>;
   logout: () => Promise<void>;
   can: (module: PermissionModule, action: PermissionAction) => boolean;
+}
+
+export function getRoleHomePath(role: RoleName): string {
+  switch (role) {
+    case 'SUPER_ADMIN':
+    case 'ADMIN':
+    case 'OWNER':
+    case 'MANAGER':
+      return '/dashboard';
+    case 'CASHIER':
+      return '/billing';
+    case 'PARCEL':
+      return '/orders';
+    case 'INVENTORY':
+      return '/items';
+    case 'STAFF':
+      return '/tokens';
+    default:
+      return '/billing';
+  }
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -56,13 +76,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       .finally(() => setLoading(false));
   }, []);
 
-  const login = async (username: string, password: string) => {
+  const login = async (username: string, password: string): Promise<UserSession> => {
     const res = await api.post<{ token: string; user: UserSession }>('/auth/login', {
       username,
       password,
     });
     localStorage.setItem('pos_token', res.token);
     setUser(res.user);
+    return res.user;
   };
 
   const logout = async () => {
@@ -73,7 +94,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const can = (module: PermissionModule, action: PermissionAction): boolean => {
     if (!user) return false;
-    if (user.role === 'ADMIN') return true;
+    if (user.role === 'SUPER_ADMIN' || user.role === 'ADMIN') return true;
     const mod = user.permissions[module] as Record<string, boolean> | undefined;
     if (!mod) return false;
     return Boolean(mod[ACTION_MAP[action]]);

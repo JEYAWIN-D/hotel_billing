@@ -4,6 +4,7 @@ import { prisma } from '../lib/prisma.js';
 import { authenticate, requirePermission } from '../middleware/auth.js';
 import { round2, supplierSchema } from '@pos/shared';
 import { generateSequenceNumber } from '../lib/sequence.js';
+import { recordLedgerEntry } from '../lib/ledger.js';
 
 export const suppliersRouter = Router();
 
@@ -110,14 +111,30 @@ suppliersRouter.post('/:id/payments', authenticate, requirePermission('suppliers
   try {
     const supplierId = String(req.params.id);
     const data = supPaymentSchema.parse(req.body);
-    const payment = await prisma.supplierPayment.create({
-      data: {
-        supplierId,
+    const payment = await prisma.$transaction(async (tx) => {
+      const sup = await tx.supplier.findUniqueOrThrow({ where: { id: supplierId } });
+      const sp = await tx.supplierPayment.create({
+        data: {
+          supplierId,
+          amount: data.amount,
+          method: data.method,
+          reference: data.reference ?? null,
+          notes: data.notes ?? null,
+        },
+      });
+      await recordLedgerEntry(tx, {
+        idempotencyKey: `suppay-${sp.id}`,
+        paymentMode: data.method,
+        direction: 'DEBIT',
+        category: 'SUPPLIER_PAYMENT',
         amount: data.amount,
-        method: data.method,
-        reference: data.reference ?? null,
-        notes: data.notes ?? null,
-      },
+        referenceNumber: data.reference ?? null,
+        partyName: sup.name,
+        description: `Supplier payment to ${sup.name}`,
+        enteredById: req.user!.id,
+        allowNegativeOverride: true,
+      });
+      return sp;
     });
     res.status(201).json({ ...payment, amount: Number(payment.amount) });
   } catch (err) {

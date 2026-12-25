@@ -4,6 +4,7 @@ import { authenticate, requirePermission } from '../middleware/auth.js';
 import { expenseSchema } from '@pos/shared';
 import { generateSequenceNumber } from '../lib/sequence.js';
 import { recordAudit } from '../lib/audit.js';
+import { recordLedgerEntry } from '../lib/ledger.js';
 
 export const expensesRouter = Router();
 
@@ -66,6 +67,20 @@ expensesRouter.post('/', authenticate, requirePermission('expenses', 'create'), 
           enteredById: req.user!.id,
         },
       });
+      await recordLedgerEntry(tx, {
+        idempotencyKey: `expense-${exp.id}`,
+        businessDate: exp.expenseDate,
+        paymentMode: exp.paymentMethod,
+        direction: 'DEBIT',
+        category: data.category,
+        amount: data.amount,
+        referenceNumber: exp.expenseNumber,
+        partyName: data.paidTo ?? null,
+        description: `Expense ${exp.expenseNumber}: ${data.description}`,
+        enteredById: req.user!.id,
+        allowNegativeOverride: true,
+      });
+
       await recordAudit(
         {
           userId: req.user!.id,

@@ -6,6 +6,7 @@ import { round2 } from '@pos/shared';
 import { generateSequenceNumber } from '../lib/sequence.js';
 import { AppError } from '../middleware/errorHandler.js';
 import { recordAudit } from '../lib/audit.js';
+import { recordLedgerEntry } from '../lib/ledger.js';
 
 export const pendingRouter = Router();
 
@@ -110,7 +111,7 @@ pendingRouter.post('/:id/payments', authenticate, requirePermission('pending', '
         throw new AppError(`Payment (${data.amount}) exceeds remaining balance (${rem})`, 400);
       }
 
-      await tx.outstandingPayment.create({
+      const op = await tx.outstandingPayment.create({
         data: {
           outstandingId: id,
           amount: data.amount,
@@ -118,6 +119,21 @@ pendingRouter.post('/:id/payments', authenticate, requirePermission('pending', '
           reference: data.reference ?? null,
           notes: data.notes ?? null,
         },
+      });
+
+      const isReceivable =
+        out.type === 'CUSTOMER_RECEIVABLE' || out.type === 'OTHER_RECEIVABLE';
+      await recordLedgerEntry(tx, {
+        idempotencyKey: `outstanding-${op.id}`,
+        paymentMode: data.method,
+        direction: isReceivable ? 'CREDIT' : 'DEBIT',
+        category: isReceivable ? 'BILL_COLLECTION' : 'SUPPLIER_PAYMENT',
+        amount: data.amount,
+        referenceNumber: data.reference ?? out.referenceNumber,
+        partyName: out.personName,
+        description: `Pending settlement (${out.referenceNumber}) - ${out.personName}`,
+        enteredById: req.user!.id,
+        allowNegativeOverride: true,
       });
 
       const newPaid = round2(Number(out.amountPaid) + data.amount);

@@ -5,6 +5,7 @@ import { authenticate, requirePermission } from '../middleware/auth.js';
 import { calculateEmployeeWage, employeeSchema, round2 } from '@pos/shared';
 import { generateSequenceNumber } from '../lib/sequence.js';
 import { recordAudit } from '../lib/audit.js';
+import { recordLedgerEntry } from '../lib/ledger.js';
 
 export const employeesRouter = Router();
 
@@ -255,6 +256,20 @@ employeesRouter.post('/wages/pay', authenticate, requirePermission('employees', 
             toRecover = round2(toRecover - adj);
           }
         }
+      }
+
+      if (input.amountPaid > 0) {
+        await recordLedgerEntry(tx, {
+          idempotencyKey: `wage-${wagePayment.id}`,
+          paymentMode: input.paymentMethod,
+          direction: 'DEBIT',
+          category: 'STAFF_SALARY',
+          amount: input.amountPaid,
+          partyName: emp.name,
+          description: `Wage payment for ${emp.name}`,
+          enteredById: req.user!.id,
+          allowNegativeOverride: true,
+        });
       }
 
       await recordAudit(

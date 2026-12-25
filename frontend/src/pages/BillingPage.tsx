@@ -223,6 +223,7 @@ export function BillingPage() {
   const [showPaymentModal, setShowPaymentModal] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
   const [showPackagingModal, setShowPackagingModal] = useState(false);
+  const [mobilePane, setMobilePane] = useState<'MENU' | 'BILL'>('MENU');
   const [cancelReason, setCancelReason] = useState('');
 
   const { data: settings } = useQuery({
@@ -888,7 +889,35 @@ export function BillingPage() {
   });
 
   return (
-    <div className="flex flex-col h-[calc(100vh-4rem)] lg:h-[calc(100vh-2rem)] gap-3">
+    <div className="flex flex-col min-h-[calc(100dvh-4.5rem)] lg:h-[calc(100dvh-2rem)] gap-2.5 pb-16 lg:pb-0">
+      {/* Mobile/Tablet Pane Switcher (< lg) */}
+      <div className="lg:hidden grid grid-cols-2 gap-2 bg-white dark:bg-slate-900 p-1.5 rounded-2xl border border-slate-200 dark:border-slate-800 sticky top-0 z-20 shadow-sm">
+        <button
+          type="button"
+          onClick={() => setMobilePane('MENU')}
+          className={`py-2.5 rounded-xl text-sm font-extrabold transition ${
+            mobilePane === 'MENU'
+              ? 'bg-amber-600 text-white shadow'
+              : 'text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          {t('nav_items')}
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobilePane('BILL')}
+          className={`py-2.5 rounded-xl text-sm font-extrabold transition flex items-center justify-center gap-1.5 ${
+            mobilePane === 'BILL'
+              ? 'bg-emerald-600 text-white shadow'
+              : 'text-slate-600 dark:text-slate-300'
+          }`}
+        >
+          <span>{t('nav_billing')} ({cart.length})</span>
+          <span className="px-1.5 py-0.5 rounded-md bg-black/15 text-xs">
+            {currency}{totals.finalAmount.toFixed(0)}
+          </span>
+        </button>
+      </div>
       {banner && (
         <div
           className={`px-4 py-2.5 rounded-xl flex items-center justify-between text-sm font-medium shadow-sm ${
@@ -925,7 +954,11 @@ export function BillingPage() {
 
       <div className="flex-1 grid grid-cols-1 lg:grid-cols-12 gap-3 min-h-0">
         {/* LEFT SIDE: EASY-NAV CATEGORY RAIL + BIG TOUCH ITEM CARDS */}
-        <div className="lg:col-span-7 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div
+          className={`lg:col-span-7 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden ${
+            mobilePane === 'MENU' ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           <div className="p-2.5 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center gap-2">
             <div className="relative flex-1 min-w-[200px]">
               <Search className="w-5 h-5 text-slate-400 absolute left-3.5 top-3" />
@@ -986,76 +1019,69 @@ export function BillingPage() {
             </button>
           </div>
 
-          <div className="flex-1 flex min-h-0">
-            {/* Vertical Color-Coded Category Rail (all categories visible without horizontal scrolling) */}
-            <div className="w-36 sm:w-44 shrink-0 border-r border-slate-200 dark:border-slate-800 overflow-y-auto p-2 space-y-1.5 bg-slate-50/70 dark:bg-slate-950/40">
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchTerm('');
-                  setSelectedCategory('FREQUENT');
-                }}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-1 transition ${
-                  selectedCategory === 'FREQUENT' && !searchTerm
-                    ? 'bg-amber-600 text-white shadow-sm'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
-                }`}
-              >
-                <span className="flex items-center gap-1.5 truncate">
-                  <Star className="w-4 h-4 shrink-0" />
-                  <span className="truncate">{t('frequent_items')}</span>
-                </span>
-              </button>
+          {/* Top Category Bar right after Search Bar */}
+          <div className="px-2.5 py-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap gap-1.5 bg-slate-50/70 dark:bg-slate-950/40">
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                setSelectedCategory('FREQUENT');
+              }}
+              className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                selectedCategory === 'FREQUENT' && !searchTerm
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
+              }`}
+            >
+              <Star className="w-4 h-4 shrink-0" />
+              <span>{t('frequent_items')}</span>
+            </button>
 
-              <button
-                type="button"
-                onClick={() => {
-                  setSearchTerm('');
-                  setSelectedCategory('ALL');
-                }}
-                className={`w-full text-left px-3 py-2.5 rounded-xl text-xs sm:text-sm font-bold flex items-center justify-between gap-1 transition ${
-                  selectedCategory === 'ALL' && !searchTerm
-                    ? 'bg-amber-600 text-white shadow-sm'
-                    : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
-                }`}
-              >
-                <span className="truncate">{t('all_items')}</span>
-                <span className="text-[10px] opacity-75">{items.length}</span>
-              </button>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchTerm('');
+                setSelectedCategory('ALL');
+              }}
+              className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-bold flex items-center gap-1.5 transition ${
+                selectedCategory === 'ALL' && !searchTerm
+                  ? 'bg-amber-600 text-white shadow-sm'
+                  : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
+              }`}
+            >
+              <span>{t('all_items')}</span>
+              <span className="text-[10px] opacity-75">({items.length})</span>
+            </button>
 
-              <div className="pt-1 border-t border-slate-200 dark:border-slate-800 space-y-1.5">
-                {MEAL_GROUPS.map((grp) => {
-                  const count = items.filter((it) =>
-                    (grp.categories as readonly string[]).includes(it.category?.name)
-                  ).length;
-                  const active = selectedCategory === grp.id && !searchTerm;
-                  return (
-                    <button
-                      key={grp.id}
-                      type="button"
-                      onClick={() => {
-                        setSearchTerm('');
-                        setSelectedCategory(grp.id);
-                      }}
-                      className={`w-full text-left px-3 py-3 rounded-xl text-xs sm:text-sm font-extrabold flex items-center justify-between gap-1.5 transition ${
-                        active
-                          ? 'bg-slate-900 dark:bg-amber-600 text-white shadow-sm'
-                          : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 min-w-0">
-                        <span className={`w-3 h-3 rounded-full shrink-0 ${grp.color}`} />
-                        <span className="truncate">{tCat(grp.name)}</span>
-                      </span>
-                      <span className="text-[11px] opacity-75 shrink-0">{count}</span>
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
+            {MEAL_GROUPS.map((grp) => {
+              const count = items.filter((it) =>
+                (grp.categories as readonly string[]).includes(it.category?.name)
+              ).length;
+              const active = selectedCategory === grp.id && !searchTerm;
+              return (
+                <button
+                  key={grp.id}
+                  type="button"
+                  onClick={() => {
+                    setSearchTerm('');
+                    setSelectedCategory(grp.id);
+                  }}
+                  className={`px-3 py-2 rounded-xl text-xs sm:text-sm font-extrabold flex items-center gap-1.5 transition ${
+                    active
+                      ? 'bg-slate-900 dark:bg-amber-600 text-white shadow-sm'
+                      : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-amber-400'
+                  }`}
+                >
+                  <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${grp.color}`} />
+                  <span>{tCat(grp.name)}</span>
+                  <span className="text-[10px] opacity-75">({count})</span>
+                </button>
+              );
+            })}
+          </div>
 
-            {/* Touch-Friendly Auto-Sizing Item Cards */}
-            <div className="flex-1 overflow-y-auto p-3 grid grid-cols-2 sm:grid-cols-3 gap-2.5 content-start">
+          {/* Touch-Friendly Auto-Sizing Item Cards (Full Width) */}
+          <div className="flex-1 overflow-y-auto p-2.5 sm:p-3 grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5 content-start">
               {filteredItems.map((item) => {
                 const colorIdx = categoryColorIndex.get(item.categoryId) ?? 0;
                 const inCartQty = cartQtyMap.get(item.id) ?? 0;
@@ -1112,12 +1138,15 @@ export function BillingPage() {
                   No matching items found.
                 </div>
               )}
-            </div>
           </div>
         </div>
 
         {/* RIGHT SIDE: CURRENT BILL */}
-        <div className="lg:col-span-5 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div
+          className={`lg:col-span-5 flex flex-col bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-hidden ${
+            mobilePane === 'BILL' ? 'flex' : 'hidden lg:flex'
+          }`}
+        >
           <div className="px-3 pt-2.5 pb-2 border-b border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-1.5">
             <div className="flex gap-1">
               {(
@@ -1387,7 +1416,7 @@ export function BillingPage() {
             </div>
 
             {/* Quick Payment Mode Buttons with Alt+1..6 Shortcuts */}
-            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1">
+            <div className="grid grid-cols-4 sm:grid-cols-7 gap-1.5">
               {(
                 [
                   { id: 'CASH', label: t('cash'), key: 'Alt+1' },
@@ -1487,6 +1516,27 @@ export function BillingPage() {
           </div>
         </div>
       </div>
+
+      {/* Fixed Mobile/Tablet Bottom Quick Action Bar when viewing Menu */}
+      {mobilePane === 'MENU' && cart.length > 0 && (
+        <div className="lg:hidden fixed bottom-2 left-2 right-2 z-30 flex gap-2 bg-white dark:bg-slate-900 p-2 rounded-2xl border border-slate-200 dark:border-slate-700 shadow-xl">
+          <button
+            type="button"
+            onClick={() => setMobilePane('BILL')}
+            className="flex-1 py-3 rounded-xl bg-amber-600 text-white font-extrabold text-sm"
+          >
+            {t('nav_billing')} ({cart.length}) • {currency}{totals.finalAmount.toFixed(0)}
+          </button>
+          <button
+            type="button"
+            disabled={isSubmitting}
+            onClick={() => submitBill('COMPLETE_AND_PRINT')}
+            className="px-4 py-3 rounded-xl bg-emerald-600 text-white font-extrabold text-sm flex items-center gap-1.5"
+          >
+            <Printer className="w-4 h-4" /> {t('bill_and_print')}
+          </button>
+        </div>
+      )}
 
       {/* Discount, Rounding Mode & Manager Auth Modal (F7 / Alt+D / Alt+R) */}
       {showDiscountModal && (

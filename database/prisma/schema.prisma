@@ -8,9 +8,13 @@ datasource db {
 }
 
 enum RoleName {
+  SUPER_ADMIN
   ADMIN
+  OWNER
   MANAGER
   CASHIER
+  PARCEL
+  INVENTORY
   STAFF
 }
 
@@ -1043,4 +1047,213 @@ model PackagingStock {
 
   @@index([packagingItemId, createdAt])
   @@map("PackagingStock")
+}
+
+enum ShiftType {
+  MORNING
+  AFTERNOON
+  NIGHT
+  FULL_DAY
+}
+
+enum ShiftStatus {
+  OPEN
+  SUBMITTED
+  VERIFIED
+  REOPENED
+}
+
+enum LedgerDirection {
+  CREDIT
+  DEBIT
+}
+
+model FinancialAccount {
+  id              String                @id @default(uuid())
+  code            String                @unique
+  name            String
+  paymentMode     PaymentMethod
+  accountNumber   String?
+  allowNegative   Boolean               @default(false)
+  currentBalance  Decimal               @default(0) @db.Decimal(12, 2)
+  isActive        Boolean               @default(true)
+  openingBalances DailyOpeningBalance[]
+  transactions    FinancialTransaction[]
+  closingBalances DailyClosingBalance[]
+  transfersOut    AccountTransfer[]     @relation("TransferFrom")
+  transfersIn     AccountTransfer[]     @relation("TransferTo")
+  adjustments     FinancialAdjustment[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@index([paymentMode, isActive])
+  @@map("financial_accounts")
+}
+
+model DailyOpeningBalance {
+  id                   String           @id @default(uuid())
+  businessDate         DateTime         @db.Date
+  shift                ShiftType        @default(FULL_DAY)
+  accountId            String
+  account              FinancialAccount @relation(fields: [accountId], references: [id])
+  paymentMode          PaymentMethod
+  openingAmount        Decimal          @db.Decimal(12, 2)
+  carriedForwardFromId String?
+  isInitialSetup       Boolean          @default(false)
+  enteredById          String?
+  verifiedById         String?
+  remarks              String?
+  createdAt            DateTime         @default(now())
+  updatedAt            DateTime         @updatedAt
+
+  @@unique([businessDate, shift, accountId])
+  @@index([businessDate, shift])
+  @@map("daily_opening_balances")
+}
+
+model FinancialTransaction {
+  id                String           @id @default(uuid())
+  transactionNumber String           @unique
+  idempotencyKey    String?          @unique
+  businessDate      DateTime         @db.Date
+  shift             ShiftType        @default(FULL_DAY)
+  accountId         String
+  account           FinancialAccount @relation(fields: [accountId], references: [id])
+  paymentMode       PaymentMethod
+  direction         LedgerDirection
+  category          String
+  amount            Decimal          @db.Decimal(12, 2)
+  referenceNumber   String?
+  billId            String?
+  billNumber        String?
+  partyName         String?
+  description       String
+  enteredById       String?
+  approvedById      String?
+  status            String           @default("CONFIRMED") // CONFIRMED, PENDING, REVERSED
+  isReconciled      Boolean          @default(false)
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([businessDate, shift, accountId])
+  @@index([paymentMode, businessDate])
+  @@index([billId])
+  @@map("financial_transactions")
+}
+
+model AccountTransfer {
+  id              String           @id @default(uuid())
+  transferNumber  String           @unique
+  idempotencyKey  String?          @unique
+  businessDate    DateTime         @db.Date
+  shift           ShiftType        @default(FULL_DAY)
+  fromAccountId   String
+  fromAccount     FinancialAccount @relation("TransferFrom", fields: [fromAccountId], references: [id])
+  toAccountId     String
+  toAccount       FinancialAccount @relation("TransferTo", fields: [toAccountId], references: [id])
+  amount          Decimal          @db.Decimal(12, 2)
+  referenceNumber String?
+  remarks         String?
+  enteredById     String?
+  approvedById    String?
+  createdAt       DateTime         @default(now())
+
+  @@index([businessDate, shift])
+  @@map("account_transfers")
+}
+
+model ShiftClosing {
+  id              String                @id @default(uuid())
+  businessDate    DateTime              @db.Date
+  shift           ShiftType             @default(FULL_DAY)
+  cashierId       String?
+  status          ShiftStatus           @default(SUBMITTED)
+  totalOpening    Decimal               @default(0) @db.Decimal(12, 2)
+  totalCredits    Decimal               @default(0) @db.Decimal(12, 2)
+  totalDebits     Decimal               @default(0) @db.Decimal(12, 2)
+  totalExpected   Decimal               @default(0) @db.Decimal(12, 2)
+  totalActual     Decimal               @default(0) @db.Decimal(12, 2)
+  totalDifference Decimal               @default(0) @db.Decimal(12, 2)
+  remarks         String?
+  submittedAt     DateTime              @default(now())
+  verifiedById    String?
+  verifiedAt      DateTime?
+  reopenReason    String?
+  closingBalances DailyClosingBalance[]
+  denominations   CashDenomination[]
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  @@unique([businessDate, shift])
+  @@map("shift_closings")
+}
+
+model DailyClosingBalance {
+  id             String           @id @default(uuid())
+  shiftClosingId String
+  shiftClosing   ShiftClosing     @relation(fields: [shiftClosingId], references: [id], onDelete: Cascade)
+  businessDate   DateTime         @db.Date
+  shift          ShiftType        @default(FULL_DAY)
+  accountId      String
+  account        FinancialAccount @relation(fields: [accountId], references: [id])
+  paymentMode    PaymentMethod
+  openingBalance Decimal          @db.Decimal(12, 2)
+  totalCredits   Decimal          @db.Decimal(12, 2)
+  totalDebits    Decimal          @db.Decimal(12, 2)
+  expectedClosing Decimal         @db.Decimal(12, 2)
+  actualClosing  Decimal          @db.Decimal(12, 2)
+  excessAmount   Decimal          @default(0) @db.Decimal(12, 2)
+  shortageAmount Decimal          @default(0) @db.Decimal(12, 2)
+  difference     Decimal          @default(0) @db.Decimal(12, 2)
+  isLocked       Boolean          @default(true)
+  remarks        String?
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @updatedAt
+
+  @@unique([businessDate, shift, accountId])
+  @@map("daily_closing_balances")
+}
+
+model CashDenomination {
+  id             String       @id @default(uuid())
+  shiftClosingId String
+  shiftClosing   ShiftClosing @relation(fields: [shiftClosingId], references: [id], onDelete: Cascade)
+  denomination   Int
+  label          String
+  quantity       Int
+  totalAmount    Decimal      @db.Decimal(12, 2)
+  createdAt      DateTime     @default(now())
+
+  @@map("cash_denominations")
+}
+
+model FinancialAdjustment {
+  id           String           @id @default(uuid())
+  accountId    String
+  account      FinancialAccount @relation(fields: [accountId], references: [id])
+  businessDate DateTime         @db.Date
+  shift        ShiftType        @default(FULL_DAY)
+  amount       Decimal          @db.Decimal(12, 2)
+  direction    LedgerDirection
+  reason       String
+  enteredById  String?
+  approvedById String?
+  createdAt    DateTime         @default(now())
+
+  @@map("financial_adjustments")
+}
+
+model FinancialAuditLog {
+  id        String   @id @default(uuid())
+  userId    String?
+  action    String
+  entity    String
+  entityId  String?
+  reason    String?
+  details   Json?
+  createdAt DateTime @default(now())
+
+  @@index([entity, entityId])
+  @@index([createdAt])
+  @@map("financial_audit_logs")
 }

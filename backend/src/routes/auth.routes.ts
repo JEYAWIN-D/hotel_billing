@@ -115,7 +115,7 @@ const createUserSchema = z.object({
   username: z.string().min(3).max(50),
   fullName: z.string().min(2).max(120),
   password: z.string().min(6).max(100),
-  roleName: z.enum(['ADMIN', 'MANAGER', 'CASHIER', 'STAFF']),
+  roleName: z.enum(['SUPER_ADMIN', 'ADMIN', 'OWNER', 'MANAGER', 'CASHIER', 'PARCEL', 'INVENTORY', 'STAFF']),
 });
 
 authRouter.post('/users', authenticate, requirePermission('users', 'create'), async (req, res, next) => {

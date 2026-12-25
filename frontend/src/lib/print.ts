@@ -20,6 +20,8 @@ export interface PrintableBill {
   sgstAmount?: number;
   igstAmount?: number;
   tableNumber?: string | null;
+  orderType?: string;
+  discountReason?: string | null;
   roundOff: number;
   finalAmount: number;
   paidAmount: number;
@@ -94,14 +96,15 @@ export function buildBillHtml(bill: PrintableBill, settings: BusinessPrintSettin
 
   const rows = bill.items
     .map(
-      (it) => `
+      (it, idx) => `
       <tr>
-        <td style="padding:3px 0;vertical-align:top;">
+        <td style="padding:3px 2px;vertical-align:top;">${idx + 1}</td>
+        <td style="padding:3px 2px;vertical-align:top;">
           <div>${it.itemName}</div>
           ${it.remarks ? `<div style="font-size:10px;color:#555;">Note: ${it.remarks}</div>` : ''}
         </td>
-        <td style="padding:3px 4px;text-align:right;vertical-align:top;">${it.quantity}</td>
-        <td style="padding:3px 4px;text-align:right;vertical-align:top;">${it.unitPrice.toFixed(2)}</td>
+        <td style="padding:3px 3px;text-align:right;vertical-align:top;">${it.quantity}</td>
+        <td style="padding:3px 3px;text-align:right;vertical-align:top;">${it.unitPrice.toFixed(2)}</td>
         <td style="padding:3px 0;text-align:right;vertical-align:top;font-weight:600;">${it.totalPrice.toFixed(2)}</td>
       </tr>`
     )
@@ -109,10 +112,14 @@ export function buildBillHtml(bill: PrintableBill, settings: BusinessPrintSettin
 
   const packagingRows = (bill.packagingItems ?? [])
     .map(
-      (pk) =>
-        `<tr><td>${pk.packagingName} × ${pk.quantity}</td><td style="text-align:right;">${
-          pk.isFree || pk.totalPrice === 0 ? 'FREE' : `${cur}${pk.totalPrice.toFixed(2)}`
-        }</td></tr>`
+      (pk, idx) =>
+        `<tr>
+          <td style="padding:2px 2px;">P${idx + 1}</td>
+          <td style="padding:2px 2px;">${pk.packagingName}</td>
+          <td style="padding:2px 3px;text-align:right;">${pk.quantity}</td>
+          <td style="padding:2px 3px;text-align:right;">${pk.isFree ? '0.00' : pk.unitPrice.toFixed(2)}</td>
+          <td style="padding:2px 0;text-align:right;">${pk.isFree || pk.totalPrice === 0 ? 'FREE' : pk.totalPrice.toFixed(2)}</td>
+        </tr>`
     )
     .join('');
 
@@ -129,39 +136,50 @@ export function buildBillHtml(bill: PrintableBill, settings: BusinessPrintSettin
     table { width: 100%; border-collapse: collapse; }
     .totals td { padding: 2px 0; }
     .grand { font-size: 1.2em; font-weight: 700; }
+    .terms { font-size: ${isThermal ? '9px' : '10px'}; color: #444; line-height: 1.35; }
   </style>
 </head>
 <body>
   <div class="center">
-    <div style="font-size:1.25em;font-weight:700;">${settings.restaurantName}</div>
+    <div style="font-size:1.25em;font-weight:800;text-transform:uppercase;">${settings.restaurantName}</div>
     <div>${settings.address}</div>
-    <div>Ph: ${settings.mobile}</div>
-    ${settings.gstNumber ? `<div>GSTIN: ${settings.gstNumber}</div>` : ''}
+    <div>Ph No: ${settings.mobile}</div>
+    ${bill.gstEnabled && settings.gstNumber ? `<div>GSTIN: ${settings.gstNumber}</div>` : ''}
     ${isReprint ? '<div style="font-weight:700;margin-top:4px;">*** DUPLICATE / REPRINT ***</div>' : ''}
   </div>
   <div class="line"></div>
-  <div><strong>Bill:</strong> ${bill.billNumber} ${bill.tableNumber ? `| <strong>Table:</strong> ${bill.tableNumber}` : ''}</div>
-  <div><strong>Date:</strong> ${new Date(bill.createdAt).toLocaleString()}</div>
-  ${bill.customerName ? `<div><strong>Customer:</strong> ${bill.customerName} ${bill.customerMobile ? `(${bill.customerMobile})` : ''}</div>` : ''}
-  ${bill.token ? `<div style="margin-top:4px;font-size:1.15em;font-weight:700;">TOKEN: ${bill.token.displayToken}</div>` : ''}
+  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">
+    <span><strong>Bill No:</strong> ${bill.billNumber}</span>
+    <span><strong>Date:</strong> ${new Date(bill.createdAt).toLocaleString()}</span>
+  </div>
+  <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:4px;">
+    ${bill.orderType ? `<span><strong>Type:</strong> ${bill.orderType}</span>` : ''}
+    ${bill.tableNumber ? `<span><strong>Table:</strong> ${bill.tableNumber}</span>` : ''}
+    ${bill.token ? `<span><strong>Token:</strong> ${bill.token.displayToken}</span>` : ''}
+  </div>
+  ${bill.customerName || bill.customerMobile ? `<div><strong>Customer:</strong> ${bill.customerName || 'Walk-in'} ${bill.customerMobile ? `(${bill.customerMobile})` : ''}</div>` : ''}
   <div class="line"></div>
   <table>
     <thead>
       <tr style="border-bottom:1px solid #444;">
-        <th style="text-align:left;padding-bottom:3px;">Item</th>
+        <th style="text-align:left;padding-bottom:3px;">Sl.No</th>
+        <th style="text-align:left;padding-bottom:3px;">Items</th>
         <th style="text-align:right;padding-bottom:3px;">Qty</th>
-        <th style="text-align:right;padding-bottom:3px;">Rate</th>
-        <th style="text-align:right;padding-bottom:3px;">Amt</th>
+        <th style="text-align:right;padding-bottom:3px;">Price</th>
+        <th style="text-align:right;padding-bottom:3px;">Total</th>
       </tr>
     </thead>
-    <tbody>${rows}</tbody>
+    <tbody>
+      ${rows}
+      ${packagingRows}
+    </tbody>
   </table>
   <div class="line"></div>
   <table class="totals">
     <tr><td>Food Subtotal</td><td style="text-align:right;">${cur}${bill.subtotal.toFixed(2)}</td></tr>
-    ${packagingRows}
-    ${bill.discountAmount > 0 ? `<tr><td>Discount</td><td style="text-align:right;">-${cur}${bill.discountAmount.toFixed(2)}</td></tr>` : ''}
-    ${bill.additionalCharges > 0 ? `<tr><td>Charges</td><td style="text-align:right;">${cur}${bill.additionalCharges.toFixed(2)}</td></tr>` : ''}
+    ${bill.packagingTotal && bill.packagingTotal > 0 ? `<tr><td>Packaging Charges</td><td style="text-align:right;">${cur}${bill.packagingTotal.toFixed(2)}</td></tr>` : ''}
+    ${bill.discountAmount > 0 ? `<tr><td>Discount ${bill.discountReason ? `(${bill.discountReason})` : ''}</td><td style="text-align:right;">-${cur}${bill.discountAmount.toFixed(2)}</td></tr>` : ''}
+    ${bill.additionalCharges > 0 ? `<tr><td>Additional Charges</td><td style="text-align:right;">${cur}${bill.additionalCharges.toFixed(2)}</td></tr>` : ''}
     ${
       bill.gstEnabled && bill.taxAmount > 0
         ? `<tr><td>Taxable Amount</td><td style="text-align:right;">${cur}${(bill.taxableAmount ?? bill.subtotal).toFixed(2)}</td></tr>` +
@@ -172,14 +190,28 @@ export function buildBillHtml(bill: PrintableBill, settings: BusinessPrintSettin
         : ''
     }
     ${bill.roundOff !== 0 ? `<tr><td>Round Off</td><td style="text-align:right;">${bill.roundOff.toFixed(2)}</td></tr>` : ''}
-    <tr class="grand"><td>TOTAL</td><td style="text-align:right;">${cur}${bill.finalAmount.toFixed(2)}</td></tr>
+    <tr class="grand"><td>GRAND TOTAL</td><td style="text-align:right;">${cur}${bill.finalAmount.toFixed(2)}</td></tr>
     ${paymentRows}
     ${bill.changeReturned && bill.changeReturned > 0 ? `<tr><td>Change Returned</td><td style="text-align:right;">${cur}${bill.changeReturned.toFixed(2)}</td></tr>` : ''}
     ${bill.tipAmount && bill.tipAmount > 0 ? `<tr><td>Tip / Donation</td><td style="text-align:right;">${cur}${bill.tipAmount.toFixed(2)}</td></tr>` : ''}
     ${bill.balanceAmount > 0 ? `<tr><td>Balance Due</td><td style="text-align:right;font-weight:700;">${cur}${bill.balanceAmount.toFixed(2)}</td></tr>` : ''}
   </table>
   <div class="line"></div>
-  <div class="center" style="margin-top:6px;">${settings.receiptFooter}</div>
+  <div style="margin-top:6px;">
+    <div><strong>Acknowledgement:</strong> Received with thanks.</div>
+    <div style="display:flex;justify-content:space-between;margin-top:10px;font-size:${isThermal ? '10px' : '11px'};">
+      <span>Customer Sign</span>
+      <span>Authorized Signatory</span>
+    </div>
+  </div>
+  <div class="line"></div>
+  <div class="terms">
+    <div><strong>Terms &amp; Conditions:</strong></div>
+    <div>1. Please check items and balance before leaving the counter.</div>
+    <div>2. Food once prepared/served cannot be returned or exchanged.</div>
+    <div>3. All disputes subject to local jurisdiction.</div>
+  </div>
+  <div class="center" style="margin-top:6px;font-weight:600;">${settings.receiptFooter}</div>
 </body>
 </html>`;
 }

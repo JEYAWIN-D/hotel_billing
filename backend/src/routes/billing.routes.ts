@@ -22,6 +22,7 @@ import {
   getBusinessDateOnly,
 } from '../lib/sequence.js';
 import { recordAudit } from '../lib/audit.js';
+import { recordLedgerEntry } from '../lib/ledger.js';
 
 export const billingRouter = Router();
 
@@ -77,32 +78,59 @@ const execFileAsync = promisify(execFile);
 function formatPlainTextReceipt(bill: any, settings: any): string {
   const cur = settings?.currencySymbol || 'Rs.';
   const lines: string[] = [];
-  lines.push(settings?.restaurantName || 'Restaurant');
+  lines.push((settings?.restaurantName || 'RESTAURANT').toUpperCase());
   if (settings?.address) lines.push(settings.address);
-  if (settings?.mobile) lines.push(`Ph: ${settings.mobile}`);
-  if (settings?.gstNumber) lines.push(`GSTIN: ${settings.gstNumber}`);
-  lines.push('--------------------------------');
-  lines.push(`Bill: ${bill.billNumber}`);
+  if (settings?.mobile) lines.push(`Ph No: ${settings.mobile}`);
+  if (bill.gstEnabled && settings?.gstNumber) lines.push(`GSTIN: ${settings.gstNumber}`);
+  lines.push('------------------------------------------');
+  lines.push(`Bill No: ${bill.billNumber}`);
   lines.push(`Date: ${new Date(bill.createdAt).toLocaleString()}`);
-  if (bill.customerName) lines.push(`Customer: ${bill.customerName}`);
-  if (bill.token) lines.push(`TOKEN: ${bill.token.displayToken}`);
-  lines.push('--------------------------------');
-  for (const it of bill.items ?? []) {
-    lines.push(`${it.itemName} x${Number(it.quantity)}  ${cur}${Number(it.totalPrice).toFixed(2)}`);
+  lines.push(`Type: ${bill.orderType || 'DINE_IN'}${bill.tableNumber ? ` | Table: ${bill.tableNumber}` : ''}${bill.token ? ` | ${bill.token.displayToken}` : ''}`);
+  if (bill.customerName || bill.customerMobile) {
+    lines.push(`Customer: ${bill.customerName || 'Walk-in'} ${bill.customerMobile ? `(${bill.customerMobile})` : ''}`);
   }
-  for (const pk of bill.packagingItems ?? []) {
-    lines.push(`${pk.packagingName} x${Number(pk.quantity)}  ${pk.isFree ? 'FREE' : `${cur}${Number(pk.totalPrice).toFixed(2)}`}`);
+  lines.push('------------------------------------------');
+  lines.push('Sl  Item               Qty   Price   Total');
+  lines.push('------------------------------------------');
+  (bill.items ?? []).forEach((it: any, idx: number) => {
+    const sl = String(idx + 1).padEnd(3);
+    const name = String(it.itemName).slice(0, 17).padEnd(18);
+    const qty = String(Number(it.quantity)).padStart(3);
+    const price = Number(it.unitPrice).toFixed(0).padStart(7);
+    const tot = Number(it.totalPrice).toFixed(2).padStart(8);
+    lines.push(`${sl}${name}${qty}${price}${tot}`);
+  });
+  (bill.packagingItems ?? []).forEach((pk: any, idx: number) => {
+    const sl = `P${idx + 1}`.padEnd(3);
+    const name = String(pk.packagingName).slice(0, 17).padEnd(18);
+    const qty = String(Number(pk.quantity)).padStart(3);
+    const price = (pk.isFree ? '0' : Number(pk.unitPrice).toFixed(0)).padStart(7);
+    const tot = (pk.isFree ? 'FREE' : Number(pk.totalPrice).toFixed(2)).padStart(8);
+    lines.push(`${sl}${name}${qty}${price}${tot}`);
+  });
+  lines.push('------------------------------------------');
+  lines.push(`Food Subtotal:        ${cur}${Number(bill.subtotal).toFixed(2)}`);
+  if (Number(bill.packagingTotal) > 0) lines.push(`Packaging Charges:    ${cur}${Number(bill.packagingTotal).toFixed(2)}`);
+  if (Number(bill.discountAmount) > 0) lines.push(`Discount:            -${cur}${Number(bill.discountAmount).toFixed(2)}`);
+  if (Number(bill.additionalCharges) > 0) lines.push(`Additional Charges:   ${cur}${Number(bill.additionalCharges).toFixed(2)}`);
+  if (bill.gstEnabled && Number(bill.taxAmount) > 0) {
+    lines.push(`CGST:                 ${cur}${Number(bill.cgstAmount ?? 0).toFixed(2)}`);
+    lines.push(`SGST:                 ${cur}${Number(bill.sgstAmount ?? 0).toFixed(2)}`);
   }
-  lines.push('--------------------------------');
-  lines.push(`Food Subtotal: ${cur}${Number(bill.subtotal).toFixed(2)}`);
-  if (Number(bill.packagingTotal) > 0) lines.push(`Packaging: ${cur}${Number(bill.packagingTotal).toFixed(2)}`);
-  if (Number(bill.discountAmount) > 0) lines.push(`Discount: -${cur}${Number(bill.discountAmount).toFixed(2)}`);
-  if (bill.gstEnabled && Number(bill.taxAmount) > 0) lines.push(`GST: ${cur}${Number(bill.taxAmount).toFixed(2)}`);
-  if (Number(bill.roundOff) !== 0) lines.push(`Round-Off: ${Number(bill.roundOff).toFixed(2)}`);
-  lines.push(`TOTAL: ${cur}${Number(bill.finalAmount).toFixed(2)}`);
-  lines.push(`PAID: ${cur}${Number(bill.paidAmount).toFixed(2)}`);
-  if (Number(bill.balanceAmount) > 0) lines.push(`BALANCE: ${cur}${Number(bill.balanceAmount).toFixed(2)}`);
-  lines.push('--------------------------------');
+  if (Number(bill.roundOff) !== 0) lines.push(`Round-Off:            ${Number(bill.roundOff).toFixed(2)}`);
+  lines.push(`GRAND TOTAL:          ${cur}${Number(bill.finalAmount).toFixed(2)}`);
+  lines.push('------------------------------------------');
+  for (const p of bill.billPayments ?? []) {
+    lines.push(`Paid (${p.method}): ${cur}${Number(p.amount).toFixed(2)}`);
+  }
+  if (Number(bill.changeReturned) > 0) lines.push(`Change Returned:      ${cur}${Number(bill.changeReturned).toFixed(2)}`);
+  if (Number(bill.balanceAmount) > 0) lines.push(`Balance Due:          ${cur}${Number(bill.balanceAmount).toFixed(2)}`);
+  lines.push('------------------------------------------');
+  lines.push('Acknowledgement: Received with thanks.');
+  lines.push('Terms & Conditions:');
+  lines.push('1. Check items & balance before leaving.');
+  lines.push('2. Food once prepared cannot be returned.');
+  lines.push('------------------------------------------');
   lines.push(settings?.receiptFooter || 'Thank you! Visit again.');
   return lines.join('\r\n');
 }
@@ -114,7 +142,7 @@ billingRouter.post('/:id/direct-print', authenticate, requirePermission('billing
     const [bill, settings] = await Promise.all([
       prisma.bill.findUniqueOrThrow({
         where: { id },
-        include: { items: true, packagingItems: true, token: true },
+        include: { items: true, packagingItems: true, billPayments: true, token: true },
       }),
       prisma.businessSetting.findUnique({ where: { id: 'default' } }),
     ]);
@@ -358,6 +386,7 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
       const itemMap = new Map(dbItems.map((i) => [i.id, i]));
 
       const canOverridePrice =
+        req.user!.role === 'SUPER_ADMIN' ||
         req.user!.role === 'ADMIN' ||
         req.user!.role === 'MANAGER' ||
         Boolean(req.user!.permissions['items']?.canUpdate);
@@ -453,7 +482,7 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
 
       // Enforce cashier discount limit unless manager authorized
       const totalDiscount = round2(totals.discountAmount + totals.itemDiscountTotal);
-      if (req.user!.role === 'CASHIER' && totalDiscount > 0) {
+      if ((req.user!.role === 'CASHIER' || req.user!.role === 'PARCEL') && totalDiscount > 0) {
         const maxPct = Number(settings?.maxCashierDiscountPct ?? 15);
         const maxAmt = Number(settings?.maxCashierDiscountAmt ?? 200);
         const actualPct = totals.subtotal > 0 ? (totalDiscount / totals.subtotal) * 100 : 0;
@@ -617,8 +646,9 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
             ]
           : [];
 
-        for (const p of paymentRows) {
-          await tx.billPayment.create({
+        for (let pIdx = 0; pIdx < paymentRows.length; pIdx++) {
+          const p = paymentRows[pIdx];
+          const bp = await tx.billPayment.create({
             data: {
               billId: bill.id,
               method: p.method,
@@ -639,6 +669,20 @@ billingRouter.post('/', authenticate, requirePermission('billing', 'create'), as
                 reference: p.referenceNumber ?? null,
                 createdById: req.user!.id,
               },
+            });
+            await recordLedgerEntry(tx, {
+              idempotencyKey: `bill-${bill.id}-bp-${bp.id}`,
+              businessDate,
+              paymentMode: p.method,
+              direction: 'CREDIT',
+              category: 'RESTAURANT_SALE',
+              amount: p.amount,
+              referenceNumber: p.referenceNumber ?? null,
+              billId: bill.id,
+              billNumber: bill.billNumber,
+              partyName: input.customerName ?? 'Walk-in',
+              description: `Bill ${bill.billNumber} (${p.method})`,
+              enteredById: req.user!.id,
             });
           }
         }
@@ -840,6 +884,28 @@ billingRouter.post('/:id/cancel', authenticate, requirePermission('billing', 'ap
         },
         include: { items: true, payments: true, token: true },
       });
+
+      const existingPayments = await tx.billPayment.findMany({
+        where: { billId: id, verificationStatus: 'CONFIRMED' },
+      });
+      for (const ep of existingPayments) {
+        if (ep.method !== 'CREDIT_PENDING' && Number(ep.amount) > 0) {
+          await recordLedgerEntry(tx, {
+            idempotencyKey: `cancel-${id}-bp-${ep.id}`,
+            businessDate: existing.businessDate,
+            paymentMode: ep.method,
+            direction: 'DEBIT',
+            category: 'REVERSAL',
+            amount: Number(ep.amount),
+            billId: id,
+            billNumber: existing.billNumber,
+            partyName: existing.customerName ?? 'Walk-in',
+            description: `Reversal for cancelled bill ${existing.billNumber}: ${reason}`,
+            enteredById: req.user!.id,
+            allowNegativeOverride: true,
+          });
+        }
+      }
 
       if (existing.token) {
         await tx.token.update({
@@ -1134,6 +1200,20 @@ billingRouter.post('/:id/refund', authenticate, requirePermission('billing', 'ap
           reason: data.reason,
           refundedById: req.user!.id,
         },
+      });
+
+      await recordLedgerEntry(tx, {
+        idempotencyKey: `refund-${ref.id}`,
+        paymentMode: data.method,
+        direction: 'DEBIT',
+        category: 'CUSTOMER_REFUND',
+        amount: data.amount,
+        billId,
+        billNumber: bill.billNumber,
+        partyName: bill.customerName ?? 'Walk-in',
+        description: `Refund for ${bill.billNumber}: ${data.reason}`,
+        enteredById: req.user!.id,
+        allowNegativeOverride: true,
       });
 
       const newPaid = round2(Math.max(0, Number(bill.paidAmount) - data.amount));

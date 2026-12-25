@@ -5,6 +5,7 @@ import { authenticate, requirePermission } from '../middleware/auth.js';
 import { advanceSchema, round2 } from '@pos/shared';
 import { generateSequenceNumber } from '../lib/sequence.js';
 import { AppError } from '../middleware/errorHandler.js';
+import { recordLedgerEntry } from '../lib/ledger.js';
 
 export const advancesRouter = Router();
 
@@ -48,7 +49,7 @@ advancesRouter.post('/', authenticate, requirePermission('advances', 'create'), 
 
     const created = await prisma.$transaction(async (tx) => {
       const advanceNumber = await generateSequenceNumber(tx, 'advance', 'ADV');
-      return tx.advance.create({
+      const adv = await tx.advance.create({
         data: {
           advanceNumber,
           personName: data.personName,
@@ -67,6 +68,20 @@ advancesRouter.post('/', authenticate, requirePermission('advances', 'create'), 
           remarks: data.remarks ?? null,
         },
       });
+      await recordLedgerEntry(tx, {
+        idempotencyKey: `advance-${adv.id}`,
+        businessDate: adv.date,
+        paymentMode: adv.paymentMethod,
+        direction: direction === 'RECEIVED' ? 'CREDIT' : 'DEBIT',
+        category: data.category === 'CUSTOMER_ADVANCE' ? 'CUSTOMER_ADVANCE' : 'STAFF_ADVANCE',
+        amount: data.amount,
+        referenceNumber: advanceNumber,
+        partyName: data.personName,
+        description: `${data.category} (${direction}) - ${data.personName}`,
+        enteredById: req.user!.id,
+        allowNegativeOverride: true,
+      });
+      return adv;
     });
 
     res.status(201).json({

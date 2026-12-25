@@ -1,7 +1,8 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Plus, CalendarCheck, Wallet } from 'lucide-react';
 import { api } from '../lib/api';
+import { calculateEmployeeWage } from '@pos/shared';
 
 interface Employee {
   id: string;
@@ -29,12 +30,14 @@ export function EmployeesPage() {
   const [wageAmount, setWageAmount] = useState('');
 
   // Wage pay form
-  const [presentDays, setPresentDays] = useState('26');
+  const [presentDays, setPresentDays] = useState('1');
   const [halfDays, setHalfDays] = useState('0');
   const [overtimeHours, setOvertimeHours] = useState('0');
   const [advanceRecovered, setAdvanceRecovered] = useState('0');
   const [amountPaid, setAmountPaid] = useState('');
   const [payMethod, setPayMethod] = useState('CASH');
+  const [wageError, setWageError] = useState('');
+  const [wageSuccess, setWageSuccess] = useState('');
 
   const { data: employees = [], refetch } = useQuery({
     queryKey: ['employees'],
@@ -72,24 +75,43 @@ export function EmployeesPage() {
     refetch();
   };
 
-  const payWage = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!showWageModal) return;
-    await api.post('/employees/wages/pay', {
-      employeeId: showWageModal.id,
-      periodStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10),
-      periodEnd: new Date().toISOString().slice(0, 10),
+  const wagePreview = useMemo(() => {
+    if (!showWageModal) return null;
+    return calculateEmployeeWage({
+      wageType: showWageModal.wageType,
+      baseRate: showWageModal.wageAmount,
       presentDays: Number(presentDays) || 0,
       halfDays: Number(halfDays) || 0,
       overtimeHours: Number(overtimeHours) || 0,
       overtimeRatePerHour: 50,
       advanceRecovered: Number(advanceRecovered) || 0,
-      amountPaid: Number(amountPaid) || 0,
-      paymentMethod: payMethod,
     });
-    setShowWageModal(null);
-    refetch();
-    refetchWages();
+  }, [showWageModal, presentDays, halfDays, overtimeHours, advanceRecovered]);
+
+  const payWage = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!showWageModal) return;
+    setWageError('');
+    try {
+      await api.post('/employees/wages/pay', {
+        employeeId: showWageModal.id,
+        periodStart: new Date(new Date().getFullYear(), new Date().getMonth(), 1).toISOString().slice(0, 10),
+        periodEnd: new Date().toISOString().slice(0, 10),
+        presentDays: Number(presentDays) || 0,
+        halfDays: Number(halfDays) || 0,
+        overtimeHours: Number(overtimeHours) || 0,
+        overtimeRatePerHour: 50,
+        advanceRecovered: Number(advanceRecovered) || 0,
+        amountPaid: Number(amountPaid) || 0,
+        paymentMethod: payMethod,
+      });
+      setWageSuccess(`Paid ₹${Number(amountPaid).toFixed(2)} to ${showWageModal.name}.`);
+      setShowWageModal(null);
+      refetch();
+      refetchWages();
+    } catch (err: any) {
+      setWageError(err?.message || 'Failed to record wage payment');
+    }
   };
 
   return (
@@ -115,6 +137,13 @@ export function EmployeesPage() {
           </button>
         </div>
       </div>
+
+      {wageSuccess && (
+        <div className="p-3 rounded-xl bg-emerald-50 text-emerald-800 border border-emerald-200 text-sm font-semibold flex justify-between">
+          <span>{wageSuccess}</span>
+          <button type="button" onClick={() => setWageSuccess('')} className="text-xs underline">Dismiss</button>
+        </div>
+      )}
 
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 overflow-x-auto">
         <table className="w-full text-sm text-left">
@@ -169,9 +198,21 @@ export function EmployeesPage() {
                   <button
                     type="button"
                     onClick={() => {
+                      const defDays = emp.wageType === 'DAILY' ? '1' : emp.wageType === 'WEEKLY' ? '7' : '26';
+                      setPresentDays(defDays);
+                      setHalfDays('0');
+                      setOvertimeHours('0');
+                      setWageError('');
                       setShowWageModal(emp);
                       setAdvanceRecovered(String(emp.pendingAdvance));
-                      setAmountPaid(String(emp.wageAmount));
+                      const preview = calculateEmployeeWage({
+                        wageType: emp.wageType,
+                        baseRate: emp.wageAmount,
+                        presentDays: Number(defDays),
+                        halfDays: 0,
+                        advanceRecovered: emp.pendingAdvance,
+                      });
+                      setAmountPaid(String(preview.netPayable));
                     }}
                     className="px-3 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-bold inline-flex items-center gap-1"
                   >
@@ -245,6 +286,19 @@ export function EmployeesPage() {
         <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
           <form onSubmit={payWage} className="bg-white dark:bg-slate-900 rounded-2xl p-5 w-full max-w-md space-y-3">
             <h3 className="font-bold text-lg">Pay Wage — {showWageModal.name}</h3>
+            {wageError && (
+              <div className="p-2.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-semibold">
+                {wageError}
+              </div>
+            )}
+            {wagePreview && (
+              <div className="p-3 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs space-y-1">
+                <div className="flex justify-between"><span>Gross Wage ({showWageModal.wageType} @ ₹{showWageModal.wageAmount}):</span><span className="font-bold">₹{wagePreview.grossWage.toFixed(2)}</span></div>
+                <div className="flex justify-between"><span>Overtime Pay:</span><span>+₹{wagePreview.overtimePay.toFixed(2)}</span></div>
+                <div className="flex justify-between text-amber-600"><span>Advance Recovery:</span><span>-₹{wagePreview.totalDeductions.toFixed(2)}</span></div>
+                <div className="flex justify-between font-extrabold text-sm pt-1 border-t border-slate-300 dark:border-slate-700"><span>Net Payable:</span><span className="text-emerald-600">₹{wagePreview.netPayable.toFixed(2)}</span></div>
+              </div>
+            )}
             <div className="grid grid-cols-3 gap-2">
               <div>
                 <label className="text-xs">Present Days</label>

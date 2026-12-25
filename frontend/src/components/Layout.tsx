@@ -22,24 +22,31 @@ import {
   Maximize2,
   Keyboard,
   Package,
+  Landmark,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { useShortcuts } from '../context/ShortcutContext';
 import { useLanguage } from '../context/LanguageContext';
-import type { PermissionModule } from '@pos/shared';
+import type { PermissionModule, RoleName } from '@pos/shared';
 
 interface NavItem {
   to: string;
   labelKey: string;
   icon: React.ReactNode;
   module?: PermissionModule;
+  roles?: RoleName[];
 }
 
 const NAV_ITEMS: NavItem[] = [
   { to: '/billing', labelKey: 'nav_billing', icon: <Receipt className="w-5 h-5" />, module: 'billing' },
   { to: '/tokens', labelKey: 'nav_tokens', icon: <Ticket className="w-5 h-5" />, module: 'tokens' },
-  { to: '/dashboard', labelKey: 'nav_dashboard', icon: <LayoutDashboard className="w-5 h-5" /> },
+  {
+    to: '/dashboard',
+    labelKey: 'nav_dashboard',
+    icon: <LayoutDashboard className="w-5 h-5" />,
+    roles: ['SUPER_ADMIN', 'ADMIN', 'OWNER', 'MANAGER'],
+  },
   { to: '/orders', labelKey: 'nav_orders', icon: <CalendarClock className="w-5 h-5" />, module: 'orders' },
   { to: '/items', labelKey: 'nav_items', icon: <UtensilsCrossed className="w-5 h-5" />, module: 'items' },
   { to: '/packaging', labelKey: 'nav_packaging', icon: <Package className="w-5 h-5" />, module: 'items' },
@@ -49,6 +56,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/advances', labelKey: 'nav_advances', icon: <ArrowLeftRight className="w-5 h-5" />, module: 'advances' },
   { to: '/pending', labelKey: 'nav_pending', icon: <Clock className="w-5 h-5" />, module: 'pending' },
   { to: '/suppliers', labelKey: 'nav_suppliers', icon: <Truck className="w-5 h-5" />, module: 'suppliers' },
+  { to: '/cash-bank', labelKey: 'nav_cash_bank', icon: <Landmark className="w-5 h-5" />, module: 'cash_bank' },
   { to: '/reports', labelKey: 'nav_reports', icon: <BarChart3 className="w-5 h-5" />, module: 'reports' },
   { to: '/settings', labelKey: 'nav_settings', icon: <Settings className="w-5 h-5" />, module: 'settings' },
 ];
@@ -61,7 +69,9 @@ export function Layout() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const navigate = useNavigate();
 
-  const visibleNav = NAV_ITEMS.filter((n) => !n.module || can(n.module, 'read'));
+  const visibleNav = NAV_ITEMS.filter(
+    (n) => (!n.module || can(n.module, 'read')) && (!n.roles || (user && n.roles.includes(user.role)))
+  );
 
   const handleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -164,7 +174,7 @@ export function Layout() {
               type="button"
               onClick={() => setShowHelp(true)}
               className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700"
-              title="Keyboard Shortcuts (F12)"
+              title="Keyboard Shortcuts (Ctrl+/)"
             >
               <Keyboard className="w-4 h-4 text-amber-600" />
             </button>
@@ -192,8 +202,8 @@ export function Layout() {
       </aside>
 
       {/* Main Content */}
-      <div className="flex-1 flex flex-col min-w-0">
-        <header className="h-12 lg:hidden px-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between">
+      <div className="flex-1 flex flex-col min-w-0 min-h-screen">
+        <header className="h-12 lg:hidden px-3 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between sticky top-0 z-30">
           <button
             type="button"
             onClick={() => setSidebarOpen(true)}
@@ -202,10 +212,29 @@ export function Layout() {
             <Menu className="w-6 h-6" />
           </button>
           <span className="font-bold text-amber-600">RestoPOS</span>
-          <div className="w-8" />
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-0.5 rounded-lg text-[10px] font-bold">
+            {(
+              [
+                { id: 'ta', label: 'தமிழ்' },
+                { id: 'both', label: 'த+EN' },
+                { id: 'en', label: 'EN' },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setLang(opt.id)}
+                className={`px-2 py-1 rounded-md ${
+                  lang === opt.id ? 'bg-amber-600 text-white' : 'text-slate-600 dark:text-slate-300'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
         </header>
 
-        <main className="flex-1 overflow-auto p-3 md:p-4">
+        <main className="flex-1 overflow-x-hidden overflow-y-auto p-2 sm:p-3 md:p-4">
           <Outlet />
         </main>
       </div>

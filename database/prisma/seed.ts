@@ -22,9 +22,17 @@ async function main() {
       };
     }
   > = {
+    SUPER_ADMIN: {
+      description: 'Super Administrator with full multi-system, security & configuration access',
+      defaults: { create: true, read: true, update: true, delete: true, print: true, export: true, approve: true },
+    },
     ADMIN: {
       description: 'Full system access',
       defaults: { create: true, read: true, update: true, delete: true, print: true, export: true, approve: true },
+    },
+    OWNER: {
+      description: 'Hotel owner financial dashboards, approvals and reports',
+      defaults: { create: true, read: true, update: true, delete: false, print: true, export: true, approve: true },
     },
     MANAGER: {
       description: 'Billing, reports, orders, expenses and employee management',
@@ -33,6 +41,14 @@ async function main() {
     CASHIER: {
       description: 'POS billing, customer management and payment collection',
       defaults: { create: true, read: true, update: false, delete: false, print: true, export: false, approve: false },
+    },
+    PARCEL: {
+      description: 'Parcel billing, scheduled orders, packaging & token dispatch',
+      defaults: { create: false, read: false, update: false, delete: false, print: false, export: false, approve: false },
+    },
+    INVENTORY: {
+      description: 'Menu items, packaging stock, suppliers & purchase expenses',
+      defaults: { create: false, read: false, update: false, delete: false, print: false, export: false, approve: false },
     },
     STAFF: {
       description: 'Order status and kitchen token updates',
@@ -49,8 +65,26 @@ async function main() {
 
     for (const mod of PERMISSION_MODULES) {
       let perms = { ...cfg.defaults };
-      if (roleName === 'CASHIER' && !['billing', 'tokens', 'customers', 'pending', 'items'].includes(mod)) {
+      if (roleName === 'CASHIER' && !['billing', 'tokens', 'customers', 'pending', 'items', 'cash_bank'].includes(mod)) {
         perms = { create: false, read: mod === 'orders', update: false, delete: false, print: false, export: false, approve: false };
+      }
+      if (roleName === 'PARCEL') {
+        if (['billing', 'orders', 'customers'].includes(mod)) {
+          perms = { create: true, read: true, update: true, delete: false, print: true, export: false, approve: false };
+        } else if (mod === 'tokens') {
+          perms = { create: false, read: true, update: true, delete: false, print: true, export: false, approve: false };
+        } else if (mod === 'items') {
+          perms = { create: false, read: true, update: false, delete: false, print: false, export: false, approve: false };
+        }
+      }
+      if (roleName === 'INVENTORY') {
+        if (['items', 'suppliers'].includes(mod)) {
+          perms = { create: true, read: true, update: true, delete: false, print: true, export: true, approve: false };
+        } else if (mod === 'expenses') {
+          perms = { create: true, read: true, update: true, delete: false, print: false, export: true, approve: false };
+        } else if (mod === 'reports') {
+          perms = { create: false, read: true, update: false, delete: false, print: true, export: true, approve: false };
+        }
       }
       if (roleName === 'STAFF' && !['tokens', 'orders'].includes(mod)) {
         perms = { create: false, read: false, update: false, delete: false, print: false, export: false, approve: false };
@@ -77,15 +111,23 @@ async function main() {
     }
   }
 
+  const superAdminRole = await prisma.role.findUniqueOrThrow({ where: { name: 'SUPER_ADMIN' } });
   const adminRole = await prisma.role.findUniqueOrThrow({ where: { name: 'ADMIN' } });
+  const ownerRole = await prisma.role.findUniqueOrThrow({ where: { name: 'OWNER' } });
   const cashierRole = await prisma.role.findUniqueOrThrow({ where: { name: 'CASHIER' } });
   const managerRole = await prisma.role.findUniqueOrThrow({ where: { name: 'MANAGER' } });
+  const parcelRole = await prisma.role.findUniqueOrThrow({ where: { name: 'PARCEL' } });
+  const inventoryRole = await prisma.role.findUniqueOrThrow({ where: { name: 'INVENTORY' } });
   const staffRole = await prisma.role.findUniqueOrThrow({ where: { name: 'STAFF' } });
 
   const users = [
+    { username: 'superadmin', fullName: 'Super Administrator', password: 'password123', roleId: superAdminRole.id },
     { username: 'admin', fullName: 'System Administrator', password: 'password123', roleId: adminRole.id },
+    { username: 'owner', fullName: 'Hotel Owner', password: 'password123', roleId: ownerRole.id },
     { username: 'manager', fullName: 'Restaurant Manager', password: 'password123', roleId: managerRole.id },
     { username: 'cashier', fullName: 'Front Desk Cashier', password: 'password123', roleId: cashierRole.id },
+    { username: 'parcel', fullName: 'Parcel & Dispatch Desk', password: 'password123', roleId: parcelRole.id },
+    { username: 'inventory', fullName: 'Inventory & Stock Manager', password: 'password123', roleId: inventoryRole.id },
     { username: 'staff', fullName: 'Kitchen Staff', password: 'password123', roleId: staffRole.id },
   ];
 
@@ -323,6 +365,22 @@ async function main() {
         data: { itemId: parottaItem.id, packagingItemId: cottonBag.id, defaultQtyPerUnit: 0.25 },
       });
     }
+  }
+
+  const defaultAccounts = [
+    { code: 'CASH_MAIN', name: 'Main Cash Counter', paymentMode: PaymentMethod.CASH, allowNegative: false },
+    { code: 'UPI_MAIN', name: 'UPI / GPay / PhonePe', paymentMode: PaymentMethod.UPI, allowNegative: false },
+    { code: 'BANK_MAIN', name: 'Hotel Bank Account', paymentMode: PaymentMethod.BANK_TRANSFER, allowNegative: false },
+    { code: 'CARD_MAIN', name: 'Card POS Terminal', paymentMode: PaymentMethod.CARD, allowNegative: false },
+    { code: 'OTHER_MAIN', name: 'Other Payment Account', paymentMode: PaymentMethod.OTHER, allowNegative: true },
+  ];
+
+  for (const acc of defaultAccounts) {
+    await prisma.financialAccount.upsert({
+      where: { code: acc.code },
+      update: {},
+      create: acc,
+    });
   }
 
   console.log('Seed completed successfully.');

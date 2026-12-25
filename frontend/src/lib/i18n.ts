@@ -14,6 +14,7 @@ export const UI_TEXT: Record<string, { ta: string; en: string }> = {
   nav_advances: { ta: 'முன்பணம்', en: 'Advances' },
   nav_pending: { ta: 'பாக்கி தொகை', en: 'Pending Dues' },
   nav_suppliers: { ta: 'சப்ளையர்கள்', en: 'Suppliers' },
+  nav_cash_bank: { ta: 'ரொக்கம் & வங்கி', en: 'Cash & Bank' },
   nav_reports: { ta: 'அறிக்கைகள்', en: 'Reports' },
   nav_settings: { ta: 'அமைப்புகள்', en: 'Settings' },
 
@@ -60,7 +61,7 @@ export const UI_TEXT: Record<string, { ta: string; en: string }> = {
   resume_btn: { ta: 'தொடர் (F5)', en: 'Resume (F5)' },
   reprint_btn: { ta: 'மறு பிரிண்ட்', en: 'Reprint' },
   cancel_btn: { ta: 'ரத்து (F9)', en: 'Cancel (F9)' },
-  shortcuts_btn: { ta: 'உதவி (F12)', en: 'Help (F12)' },
+  shortcuts_btn: { ta: 'உதவி (Ctrl+/)', en: 'Help (Ctrl+/)' },
 };
 
 export const CATEGORY_TAMIL: Record<string, string> = {

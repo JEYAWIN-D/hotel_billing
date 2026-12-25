@@ -1,4 +1,12 @@
-export type RoleName = 'ADMIN' | 'MANAGER' | 'CASHIER' | 'STAFF';
+export type RoleName =
+  | 'SUPER_ADMIN'
+  | 'ADMIN'
+  | 'OWNER'
+  | 'MANAGER'
+  | 'CASHIER'
+  | 'PARCEL'
+  | 'INVENTORY'
+  | 'STAFF';
 
 export type PaymentMethod =
   | 'CASH'
@@ -55,7 +63,7 @@ export const DEFAULT_SHORTCUTS: ShortcutBinding[] = [
   { action: 'CANCEL_BILL', label: 'Cancel Current Bill', keys: 'F9', scope: 'GLOBAL' },
   { action: 'OPEN_REPORTS', label: 'Reports', keys: 'F10', scope: 'GLOBAL' },
   { action: 'FULL_SCREEN', label: 'Full Screen', keys: 'F11', scope: 'GLOBAL' },
-  { action: 'SHORTCUT_HELP', label: 'Keyboard Shortcut Help', keys: 'F12', scope: 'GLOBAL' },
+  { action: 'SHORTCUT_HELP', label: 'Keyboard Shortcut Help', keys: 'Ctrl+/', scope: 'GLOBAL' },
   { action: 'NEW_BILL_ALT', label: 'New Bill (Alt)', keys: 'Ctrl+N', scope: 'GLOBAL' },
   { action: 'SAVE_BILL', label: 'Save', keys: 'Ctrl+S', scope: 'GLOBAL' },
   { action: 'REPRINT_BILL', label: 'Reprint', keys: 'Ctrl+P', scope: 'GLOBAL' },
@@ -111,6 +119,7 @@ export const PERMISSION_MODULES = [
   'advances',
   'pending',
   'suppliers',
+  'cash_bank',
   'reports',
   'settings',
   'backup',

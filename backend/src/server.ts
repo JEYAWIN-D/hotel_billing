@@ -19,6 +19,7 @@ import { suppliersRouter } from './routes/suppliers.routes.js';
 import { reportsRouter } from './routes/reports.routes.js';
 import { settingsRouter } from './routes/settings.routes.js';
 import { packagingRouter } from './routes/packaging.routes.js';
+import { cashBankRouter } from './routes/cashbank.routes.js';
 import { errorHandler } from './middleware/errorHandler.js';
 
 export function createApp() {
@@ -62,6 +63,7 @@ export function createApp() {
   app.use('/api/reports', reportsRouter);
   app.use('/api/settings', settingsRouter);
   app.use('/api/packaging', packagingRouter);
+  app.use('/api/cash-bank', cashBankRouter);
 
   app.use(errorHandler);
   return app;

@@ -69,8 +69,8 @@ export function ShortcutProvider({ children }: { children: React.ReactNode }) {
       const combo = normalizeEventCombo(e);
       if (!combo) return;
 
-      // Always allow F12 Shortcut Help & Escape
-      if (e.key === 'F12') {
+      // Allow Ctrl+/ or ? (outside inputs) for Shortcut Help, and Escape to close
+      if ((e.ctrlKey && e.key === '/') || (!isTyping && e.key === '?')) {
         e.preventDefault();
         setShowHelp((v) => !v);
         return;
@@ -166,7 +166,7 @@ export function ShortcutProvider({ children }: { children: React.ReactNode }) {
           <div className="bg-white dark:bg-slate-900 rounded-2xl p-5 w-full max-w-3xl space-y-4 max-h-[85vh] overflow-y-auto shadow-2xl border border-slate-200 dark:border-slate-700">
             <div className="flex justify-between items-center border-b border-slate-200 dark:border-slate-800 pb-3">
               <h3 className="font-bold text-lg flex items-center gap-2">
-                <Keyboard className="w-5 h-5 text-amber-600" /> Keyboard Shortcuts (F12)
+                <Keyboard className="w-5 h-5 text-amber-600" /> Keyboard Shortcuts (Ctrl+/ or ?)
               </h3>
               <button
                 type="button"

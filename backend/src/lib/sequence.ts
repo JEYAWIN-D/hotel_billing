@@ -16,6 +16,7 @@ export async function generateUniqueBillNumber(
   tx: Prisma.TransactionClient,
   prefix = 'BILL'
 ): Promise<string> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(1001)`;
   const stamp = formatDateStamp();
   const pattern = `${prefix}-${stamp}-`;
   const last = await tx.bill.findFirst({
@@ -37,6 +38,7 @@ export async function generateDailyTokenNumber(
   businessDate: Date,
   prefix = 'TKN'
 ): Promise<{ tokenNumber: number; displayToken: string }> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(1002)`;
   const last = await tx.token.findFirst({
     where: { businessDate },
     orderBy: { tokenNumber: 'desc' },
